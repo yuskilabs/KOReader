@@ -10,6 +10,7 @@ Hay tres modos:
 local Agrupar = require("metaportadas.agrupar")
 local Biblioteca = require("metaportadas.biblioteca")
 local ButtonDialog = require("ui/widget/buttondialog")
+local ConfirmBox = require("ui/widget/confirmbox")
 local Config = require("metaportadas.config")
 local Ficha = require("metaportadas.ui.ficha")
 local Fuentes = require("metaportadas.fuentes")
@@ -707,6 +708,7 @@ end
 function Sesion:apply(what)
     local book, path = self.book, self:file()
     local values, done, problems = {}, {}, {}
+    local own_saga
     if what.data then
         values.title = book.title
         values.authors = #book.authors > 0 and table.concat(book.authors, "\n") or nil
@@ -724,9 +726,11 @@ function Sesion:apply(what)
         local ok, saved = pcall(Biblioteca.saveProps, path, values)
         if ok and saved then
             if what.data then done[#done + 1] = "datos" end
-            if what.data and not book.saga and Biblioteca.hasOwnSaga(path) then
+            own_saga = what.data and not book.saga and Biblioteca.ownSaga(path) or nil
+            if own_saga and not Biblioteca.canRemoveSaga(path) then
                 problems[#problems + 1] = "La saga que se sigue viendo está dentro del propio archivo "
-                    .. "y KOReader no permite quitarla."
+                    .. "y en este libro no puedo quitarla."
+                own_saga = nil
             end
             if what.synopsis then done[#done + 1] = "sinopsis" end
         else
@@ -756,6 +760,47 @@ function Sesion:apply(what)
         self.applied = self.applied + 1
         Biblioteca.announce(self:file())
     end
+    if own_saga then
+        return self:offerSagaRemoval(own_saga, function(problem)
+            if problem then problems[#problems + 1] = problem end
+            self:report(path, done, problems)
+        end)
+    end
+    self:report(path, done, problems)
+end
+
+-- El archivo trae una saga que el libro no tiene. KOReader la seguiría enseñando.
+function Sesion:offerSagaRemoval(saga, continue)
+    local path = self:file()
+    UIManager:show(ConfirmBox:new{
+        text = ("Este libro no tiene saga, pero el archivo trae escrita «%s».\n\n¿La quito del archivo?\n\n"):format(saga)
+            .. "Solo se cambia ese dato. El original se guarda en koreader/metaportadas_originales.",
+        ok_text = "Quitarla",
+        cancel_text = "Dejarla",
+        cancel_callback = function() UIManager:nextTick(continue) end,
+        ok_callback = function()
+            UIManager:nextTick(function()
+                Tareas.run({ Biblioteca.sagaJob(path) }, "Quitando la saga del archivo…", function(done, errors)
+                    local kept, err
+                    if done.epub then
+                        kept, err = Biblioteca.finishSagaJob(path)
+                    else
+                        Biblioteca.discardSagaJob(path)
+                        err = errors.epub
+                    end
+                    Biblioteca.announce(path)
+                    continue(not kept and "No se ha podido quitar la saga; el archivo sigue como estaba: " .. tostring(err) or nil)
+                end, function()
+                    Biblioteca.discardSagaJob(path)
+                    continue()
+                end)
+            end)
+        end,
+    })
+end
+
+-- Fin de "apply": cuenta lo que ha pasado y sigue con el siguiente libro.
+function Sesion:report(path, done, problems)
     if #problems > 0 then
         table.insert(self.problems, ffiUtil.basename(path) .. ": " .. table.concat(problems, " "))
         -- Se sigue al cerrar el aviso, para que no lo tape la búsqueda siguiente.

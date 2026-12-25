@@ -1,5 +1,8 @@
 # Novedades
 
+## 3.2.0
+- Si el epub trae escrita una saga que el libro no tiene, el plugin se ofrece a quitarla del archivo. Guarda el original en koreader/metaportadas_originales.
+
 ## 3.1.2
 - Las fuentes de los datos, la sinopsis y la portada van ahora junto a la portada, y la sinopsis gana ese espacio.
 

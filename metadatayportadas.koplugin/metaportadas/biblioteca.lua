@@ -1,8 +1,11 @@
 --[[ Todo lo que toca los libros del usuario: leer lo que ya se sabe de ellos,
 guardar metadatos y portada propios de KOReader y renombrar el archivo. El
-contenido del libro no se modifica nunca. ]]
+contenido del libro no se modifica nunca, salvo para quitar una saga equivocada
+de un EPUB cuando el usuario lo pide. ]]
 
+local DataStorage = require("datastorage")
 local DocSettings = require("docsettings")
+local Epub = require("metaportadas.epub")
 local Event = require("ui/event")
 local Texto = require("metaportadas.texto")
 local UIManager = require("ui/uimanager")
@@ -88,9 +91,77 @@ function Biblioteca.suggestQuery(path)
     return author and (Texto.withoutAuthor(title, author) .. " " .. author) or Texto.line((title:gsub("_", " ")))
 end
 
--- ¿Trae el propio archivo una saga? KOReader no permite ocultarla.
-function Biblioteca.hasOwnSaga(path)
-    return Texto.line(originalProps(path).series) ~= nil
+-- La saga que trae el propio archivo. KOReader no permite ocultarla.
+function Biblioteca.ownSaga(path)
+    return Texto.line(originalProps(path).series)
+end
+
+-- Quitar la saga de dentro del archivo -----------------------------------------
+
+local ORIGINALS = DataStorage:getDataDir() .. "/metaportadas_originales"
+
+-- ¿Se puede quitar? Si KOReader guarda el progreso según el contenido del
+-- archivo ("hash"), al cambiarlo lo perdería.
+function Biblioteca.canRemoveSaga(path)
+    if not path:lower():match("%.epub$") or isOpen(path) then return false end
+    if G_reader_settings:readSetting("document_metadata_folder") == "hash" then return false end
+    local _, location = DocSettings:findSidecarFile(path)
+    return location ~= "hash"
+end
+
+-- Trabajo para tareas.lua: prepara al lado del libro la copia sin la saga.
+function Biblioteca.sagaJob(path)
+    return { id = "epub", run = function() return Epub.removeSaga(path, path .. ".nuevo") end }
+end
+
+function Biblioteca.discardSagaJob(path)
+    os.remove(path .. ".nuevo")
+end
+
+local function forgetSaga(settings)
+    local props = settings:readSetting("doc_props")
+    if type(props) ~= "table" then return false end
+    props.series, props.series_index = nil, nil
+    settings:saveSetting("doc_props", props)
+    return true
+end
+
+-- Pone la copia en el sitio del libro y guarda el original aparte. Devuelve la
+-- ruta del original, o nil + motivo.
+function Biblioteca.finishSagaJob(path)
+    lfs.mkdir(ORIGINALS)
+    local name = ffiUtil.basename(path)
+    local kept, n = ORIGINALS .. "/" .. name, 1
+    while lfs.attributes(kept, "mode") do
+        n = n + 1
+        kept = ("%s/%d - %s"):format(ORIGINALS, n, name)
+    end
+    local dates = lfs.attributes(path)
+    local ok, err = os.rename(path, kept)
+    if ok then
+        ok, err = os.rename(path .. ".nuevo", path)
+        if not ok then os.rename(kept, path) end
+    end
+    if not ok then
+        Biblioteca.discardSagaJob(path)
+        return nil, err
+    end
+    -- Con la misma fecha, para que no cambie de sitio al ordenar la biblioteca.
+    lfs.touch(path, dates.access, dates.modification)
+
+    -- KOReader guarda copias de los datos del archivo: también ahí sobra.
+    pcall(function()
+        if DocSettings:hasSidecarFile(path) then
+            local settings = DocSettings:open(path)
+            if forgetSaga(settings) then settings:flush() end
+        end
+        local custom = DocSettings:findCustomMetadataFile(path)
+        if custom then
+            local settings = DocSettings.openSettingsFile(custom)
+            if forgetSaga(settings) then settings:flushCustomMetadata(path) end
+        end
+    end)
+    return kept
 end
 
 -- values: solo los campos que hay que cambiar.
