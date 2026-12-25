@@ -21,7 +21,7 @@ Busca los datos, la sinopsis y la portada de tus libros en varias fuentes a la v
 - Revisa una carpeta entera, libro a libro.
 - Renombra el archivo como `Autor [Saga 01] - Título`, solo si tú quieres.
 
-No modifica el contenido del libro: guarda los datos y la portada como metadatos personalizados de KOReader. La única excepción es una saga equivocada escrita dentro de un epub, que KOReader no deja ocultar: el plugin pregunta antes de quitarla y guarda el original en `koreader/metaportadas_originales`.
+No modifica el contenido del libro: guarda los datos y la portada como metadatos personalizados de KOReader. La única excepción es una saga equivocada escrita dentro de un epub, que KOReader no deja ocultar: el plugin pregunta antes de quitarla y no cambia nada más del archivo.
 
 ### Instalación
 

@@ -8,6 +8,7 @@ pueden variar, y KOReader, que reconoce los libros por unas muestras de su
 contenido, lo sigue viendo como el mismo: progreso, estadísticas y sincronización. ]]
 
 local bit = require("bit")
+local ffiUtil = require("ffi/util")
 
 local Epub = {}
 
@@ -195,7 +196,24 @@ local function rewrite(input, output, path)
         finish = finish + #entry.record
     end
     write(index.tail:sub(1, 12) .. p32(finish - start) .. p32(start) .. index.tail:sub(21))
-    return opf.name, content, #index.entries
+    ffiUtil.fsyncOpenedFile(output) -- escrito de verdad, no solo en memoria
+    return { name = opf.name, content = content, count = #index.entries, mark = mark }
+end
+
+-- Vuelve a leer lo escrito y lo compara con el original, byte a byte.
+local function verify(input, target, new)
+    local file = assert(io.open(target, "rb"))
+    local ok, same = pcall(function()
+        local at = 0
+        while at < new.mark do
+            local step = math.min(CHUNK, new.mark - at)
+            if readAt(input, at, step) ~= readAt(file, at, step) then return false end
+            at = at + step
+        end
+        return #readIndex(file).entries == new.count
+    end)
+    file:close()
+    assert(ok and same and extract(target, new.name) == new.content, "la copia no ha salido bien")
 end
 
 function Epub.removeSaga(path, target)
@@ -205,22 +223,18 @@ function Epub.removeSaga(path, target)
         input:close()
         error(reason, 0)
     end
-    local ok, name, content, count = pcall(rewrite, input, output, path)
-    input:close()
+    local ok, new = pcall(rewrite, input, output, path)
     local closed = output:close()
     if ok then
-        -- Se vuelve a leer lo escrito antes de darlo por bueno.
-        ok, name = pcall(function()
+        ok, new = pcall(function()
             assert(closed, "no cabe en el dispositivo")
-            local file = assert(io.open(target, "rb"))
-            local fine, index = pcall(readIndex, file)
-            file:close()
-            assert(fine and #index.entries == count and extract(target, name) == content, "la copia no ha salido bien")
+            verify(input, target, new)
         end)
     end
+    input:close()
     if not ok then
         os.remove(target)
-        error(tostring(name):gsub("^[^:]*%.lua:%d+: ", ""), 0)
+        error(tostring(new):gsub("^[^:]*%.lua:%d+: ", ""), 0)
     end
     return true
 end

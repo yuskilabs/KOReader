@@ -3,7 +3,6 @@ guardar metadatos y portada propios de KOReader y renombrar el archivo. El
 contenido del libro no se modifica nunca, salvo para quitar una saga equivocada
 de un EPUB cuando el usuario lo pide. ]]
 
-local DataStorage = require("datastorage")
 local DocSettings = require("docsettings")
 local Epub = require("metaportadas.epub")
 local Event = require("ui/event")
@@ -98,7 +97,6 @@ end
 
 -- Quitar la saga de dentro del archivo -----------------------------------------
 
-local ORIGINALS = DataStorage:getDataDir() .. "/metaportadas_originales"
 
 -- Por qué no se puede quitar, o nil si se puede.
 function Biblioteca.sagaObstacle(path)
@@ -140,26 +138,21 @@ local function forgetSaga(settings)
     return true
 end
 
--- Pone la copia en el sitio del libro y guarda el original aparte. Devuelve la
--- ruta del original, o nil + motivo.
+-- Pone la copia, ya comprobada, en el sitio del libro. El original solo se
+-- borra cuando la copia está en su sitio. Devuelve true, o nil + motivo.
 function Biblioteca.finishSagaJob(path)
-    lfs.mkdir(ORIGINALS)
-    local name = ffiUtil.basename(path)
-    local kept, n = ORIGINALS .. "/" .. name, 1
-    while lfs.attributes(kept, "mode") do
-        n = n + 1
-        kept = ("%s/%d - %s"):format(ORIGINALS, n, name)
-    end
+    local aside = path .. ".anterior"
     local dates = lfs.attributes(path)
-    local ok, err = os.rename(path, kept)
+    local ok, err = os.rename(path, aside)
     if ok then
         ok, err = os.rename(path .. ".nuevo", path)
-        if not ok then os.rename(kept, path) end
+        if not ok then os.rename(aside, path) end
     end
     if not ok then
         Biblioteca.discardSagaJob(path)
         return nil, err
     end
+    os.remove(aside)
     -- Con la misma fecha, para que no cambie de sitio al ordenar la biblioteca.
     lfs.touch(path, dates.access, dates.modification)
 
@@ -175,7 +168,7 @@ function Biblioteca.finishSagaJob(path)
             if forgetSaga(settings) then settings:flushCustomMetadata(path) end
         end
     end)
-    return kept
+    return true
 end
 
 -- values: solo los campos que hay que cambiar.

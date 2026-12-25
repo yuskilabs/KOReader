@@ -1,5 +1,8 @@
 # Novedades
 
+## 3.2.2
+- Al quitar la saga de un epub ya no se guarda una copia del original. Antes de sustituirlo se comprueba que el libro nuevo es igual en todo lo demás.
+
 ## 3.2.1
 - La saga del archivo se puede quitar también si KOReader guarda el progreso por el contenido del libro («hash»).
 - Si no se puede quitar, dice por qué.

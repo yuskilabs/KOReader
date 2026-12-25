@@ -774,22 +774,22 @@ function Sesion:offerSagaRemoval(saga, continue)
     local path = self:file()
     UIManager:show(ConfirmBox:new{
         text = ("Este libro no tiene saga, pero el archivo trae escrita «%s».\n\n¿La quito del archivo?\n\n"):format(saga)
-            .. "Solo se cambia ese dato. El original se guarda en koreader/metaportadas_originales.",
+            .. "Solo se cambia ese dato; el resto del libro queda igual.",
         ok_text = "Quitarla",
         cancel_text = "Dejarla",
         cancel_callback = function() UIManager:nextTick(continue) end,
         ok_callback = function()
             UIManager:nextTick(function()
                 Tareas.run({ Biblioteca.sagaJob(path) }, "Quitando la saga del archivo…", function(done, errors)
-                    local kept, err
+                    local ok, err
                     if done.epub then
-                        kept, err = Biblioteca.finishSagaJob(path)
+                        ok, err = Biblioteca.finishSagaJob(path)
                     else
                         Biblioteca.discardSagaJob(path)
                         err = errors.epub
                     end
                     Biblioteca.announce(path)
-                    continue(not kept and "No se ha podido quitar la saga; el archivo sigue como estaba: " .. tostring(err) or nil)
+                    continue(not ok and "No se ha podido quitar la saga; el archivo sigue como estaba: " .. tostring(err) or nil)
                 end, function()
                     Biblioteca.discardSagaJob(path)
                     continue()
