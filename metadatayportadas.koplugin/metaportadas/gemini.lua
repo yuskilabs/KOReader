@@ -10,20 +10,18 @@ local Texto = require("metaportadas.texto")
 
 local Gemini = {}
 
--- Nombres "latest": Google los apunta siempre al modelo vigente, así el plugin
--- no deja de funcionar cuando retiran una versión.
--- Hay alguien esperando delante de la pantalla: primero el más rápido, un solo
--- intento con cada uno y poco razonamiento, que para limpiar una ficha sobra
--- (el "lite" ya viene así).
-local MODELS = {
-    { name = "gemini-flash-lite-latest", seconds = 12 },
-    { name = "gemini-flash-latest", seconds = 20, thinking = "low" },
-}
-local API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+-- El orden se elige en el menú. Este es el de partida: nombres "latest", que
+-- Google apunta siempre al modelo vigente, con el más rápido primero.
+local DEFAULT_ORDER = { "gemini-flash-lite-latest", "gemini-flash-latest" }
+local API = "https://generativelanguage.googleapis.com/v1beta/models"
 
--- Lo que se espera como mucho, sumando los dos modelos.
+-- Hay alguien esperando delante de la pantalla: un solo intento por modelo.
+local SECONDS = 15
+
+-- Lo que se espera como mucho, sumando todos los modelos.
 Gemini.LIMIT = 35
 Gemini.HINT = ("Suele tardar unos segundos; como mucho, %d.\nToca para seguir sin Gemini."):format(Gemini.LIMIT)
+Gemini.MAX_ORDER = 3
 
 local INSTRUCTIONS = [[
 Eres bibliotecario en una biblioteca de España. Recibes en JSON las fichas de UN MISMO libro según varias fuentes y devuelves una ficha limpia.
@@ -48,13 +46,22 @@ function Gemini.isReady()
     return Config.secret("gemini") ~= nil
 end
 
-local function request(model, payload, thinking)
+function Gemini.order()
+    local saved = Config.get("gemini_models")
+    return type(saved) == "table" and #saved > 0 and saved or DEFAULT_ORDER
+end
+
+function Gemini.setOrder(names)
+    Config.set("gemini_models", #names > 0 and names or nil)
+end
+
+local function request(model, payload, thinking, seconds)
     return Red.json{
-        url = API:format(model.name),
+        url = API .. "/" .. model .. ":generateContent",
         private = true,
         headers = { ["x-goog-api-key"] = Config.secret("gemini") },
-        block = model.seconds,
-        total = model.seconds,
+        block = seconds,
+        total = seconds,
         tries = 1,
         json = {
             systemInstruction = { parts = { { text = INSTRUCTIONS } } },
@@ -68,29 +75,40 @@ local function request(model, payload, thinking)
     }
 end
 
+-- Para limpiar una ficha sobra con razonar poco. Los "lite" ya vienen así y los
+-- 2.5 no admiten el ajuste.
+local function thinkingFor(model)
+    if model:find("lite", 1, true) or model:find("^gemini%-2") then return nil end
+    return "low"
+end
+
+-- Pregunta a un modelo. Devuelve la ficha y la versión exacta que ha contestado,
+-- o nil + motivo + código.
+local function askModel(model, payload, seconds)
+    local thinking = thinkingFor(model)
+    local data, err, code = request(model, payload, thinking, seconds)
+    if code == 400 and thinking then
+        -- Puede que este modelo no admita ese ajuste.
+        data, err, code = request(model, payload, nil, seconds)
+    end
+    if not data then return nil, err, code end
+    local candidate = type(data.candidates) == "table" and data.candidates[1]
+    local content = type(candidate) == "table" and candidate.content
+    local answer = {}
+    for _, part in ipairs(type(content) == "table" and type(content.parts) == "table" and content.parts or {}) do
+        if type(part.text) == "string" and part.thought ~= true then answer[#answer + 1] = part.text end
+    end
+    local ok, card = pcall(JSON.decode, table.concat(answer):match("%b{}") or "")
+    if ok and type(card) == "table" then return card, Texto.line(data.modelVersion) end
+    return nil, "Gemini no devolvió una ficha válida"
+end
+
 local function ask(payload)
-    local err, code
-    for _, model in ipairs(MODELS) do
-        local data
-        data, err, code = request(model, payload, model.thinking)
-        if code == 400 and model.thinking then
-            -- Puede que el modelo vigente no admita ese ajuste.
-            data, err, code = request(model, payload)
-        end
-        if data then
-            local candidate = type(data.candidates) == "table" and data.candidates[1]
-            local content = type(candidate) == "table" and candidate.content
-            local answer = {}
-            for _, part in ipairs(type(content) == "table" and type(content.parts) == "table" and content.parts or {}) do
-                if type(part.text) == "string" and part.thought ~= true then answer[#answer + 1] = part.text end
-            end
-            local body = table.concat(answer):match("%b{}")
-            local ok, card = pcall(JSON.decode, body or "")
-            if ok and type(card) == "table" then return card end
-            err = "Gemini no devolvió una ficha válida"
-        elseif code == 400 or code == 401 or code == 403 then
-            break -- con otro modelo pasaría lo mismo
-        end
+    local err
+    for _, model in ipairs(Gemini.order()) do
+        local card
+        card, err = askModel(model, payload, SECONDS)
+        if card then return card end
     end
     return nil, err
 end
@@ -133,21 +151,63 @@ function Gemini.polish(editions, options)
     }
 end
 
--- Pregunta algo mínimo a cada modelo, para saber si va lento o qué error da.
--- Devuelve una línea por modelo.
-function Gemini.test()
-    local socket = require("socket")
-    local out = {}
-    for _, model in ipairs(MODELS) do
-        local start = socket.gettime()
-        local payload = { fuentes = { { fuente = "prueba", titulo = "Red Rising", autor = "Pierce Brown", saga = "Red Rising" } } }
-        local data, err, code = request(model, payload, model.thinking)
-        if code == 400 and model.thinking then data, err = request(model, payload) end
-        local seconds = Texto.oneDecimal(socket.gettime() - start)
-        local name = data and Texto.line(data.modelVersion) or model.name
-        out[#out + 1] = ("%s\n%s en %s s"):format(name, data and "Responde" or "Falla: " .. tostring(err), seconds)
+-- Prueba de modelos -------------------------------------------------------------
+
+Gemini.TEST_LIMIT = 25
+
+-- Los que no sirven para esto: imagen, voz, robots…
+local NOT_TEXT = { "image", "banana", "tts", "live", "audio", "embedding", "transcribe", "translate",
+    "omni", "robotics", "computer", "research", "customtools" }
+
+-- Modelos de texto que admite la clave, tal y como los da Google.
+function Gemini.models()
+    local data, err = Red.json{
+        url = API .. "?pageSize=1000",
+        private = true,
+        headers = { ["x-goog-api-key"] = Config.secret("gemini") },
+        tries = 2,
+    }
+    if not data then return nil, err end
+    local names = {}
+    for _, model in ipairs(type(data.models) == "table" and data.models or {}) do
+        local name = type(model.name) == "string" and model.name:match("^models/(gemini%-[%w%.%-]+)$")
+        local usable = false
+        for _, method in ipairs(type(model.supportedGenerationMethods) == "table" and model.supportedGenerationMethods or {}) do
+            if method == "generateContent" then usable = true end
+        end
+        for _, word in ipairs(NOT_TEXT) do
+            if name and name:find(word, 1, true) then usable = false end
+        end
+        if name and usable then names[#names + 1] = name end
     end
-    return table.concat(out, "\n\n")
+    if #names == 0 then return nil, "Google no ha devuelto ningún modelo" end
+    return names
+end
+
+-- Una ficha de verdad: traducir y saber cómo se llama la saga en España.
+local SAMPLE = {
+    fuentes = { { fuente = "prueba", titulo = "Golden Son (Red Rising Saga 2)", autor = "Pierce Brown", saga = "Red Rising", numero = 2 } },
+    traducir_sinopsis = "Darrow is a rebel forged by tragedy. For years he and his fellow Reds worked the mines, toiling to make the "
+        .. "surface of Mars inhabitable. They were, they believed, mankind's last hope. Until Darrow discovered that it was all a lie, "
+        .. "and that Red were nothing more than unwitting slaves to an elitist ruling class.",
+}
+
+-- { seconds =, saga =, spanish =, version = } o { seconds =, err = }
+function Gemini.test(model)
+    local socket = require("socket")
+    local start = socket.gettime()
+    local card, extra, code = askModel(model, SAMPLE, 20)
+    local seconds = socket.gettime() - start
+    if not card then
+        if code == 429 then extra = "límite alcanzado o no incluido en tu clave (429)" end
+        return { seconds = seconds, err = tostring(extra) }
+    end
+    return {
+        seconds = seconds,
+        saga = text(card.saga_es, 70),
+        spanish = Texto.isSpanish(card.sinopsis_es),
+        version = extra,
+    }
 end
 
 -- Traduce solo una sinopsis (al elegir otra a mano).

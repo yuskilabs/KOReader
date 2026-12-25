@@ -8,8 +8,8 @@ local Fuentes = require("metaportadas.fuentes")
 local Gemini = require("metaportadas.gemini")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
+local Modelos = require("metaportadas.modelos")
 local Sesion = require("metaportadas.sesion")
-local Tareas = require("metaportadas.tareas")
 local UIManager = require("ui/uimanager")
 
 local Menu = {}
@@ -77,15 +77,6 @@ local function keys()
         }
     end
     return items
-end
-
-local function testGemini()
-    require("ui/network/manager"):runWhenConnected(function()
-        Tareas.run({ { id = "test", limit = Gemini.LIMIT, run = Gemini.test } }, "Probando Gemini…", function(done, errors)
-            -- Sin caducidad, para poder leerlo o hacerle una foto.
-            UIManager:show(InfoMessage:new{ text = done.test or "Gemini no ha respondido: " .. errors.test })
-        end)
-    end)
 end
 
 local function sagas()
@@ -189,10 +180,10 @@ function Menu.items()
         { text = "Fuentes", sub_item_table_func = sources },
         { text = "Claves de los servicios", sub_item_table_func = keys },
         {
-            text = "Probar Gemini",
+            text = "Probar y ordenar los modelos de Gemini",
             enabled_func = Gemini.isReady,
             keep_menu_open = true,
-            callback = testGemini,
+            callback = Modelos.open,
         },
         { text = "Nombres de sagas corregidos", sub_item_table_func = sagas },
         {

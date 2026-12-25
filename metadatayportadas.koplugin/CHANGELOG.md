@@ -1,5 +1,8 @@
 # Novedades
 
+## 3.1.0
+- «Probar y ordenar los modelos de Gemini», en el menú: prueba todos los que admite tu clave con un libro de ejemplo y eliges cuáles usar y en qué orden.
+
 ## 3.0.3
 - Arreglada la actualización desde el menú en KOReader 2026.07.
 

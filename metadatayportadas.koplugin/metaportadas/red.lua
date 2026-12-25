@@ -26,6 +26,7 @@ local function explain(code)
     if n == 401 or n == 403 then return "la clave no es válida o no tiene permiso (" .. n .. ")" end
     if n == 429 then return "demasiadas peticiones seguidas (429)" end
     if n then return "error " .. n end
+    if code == "timeout" or code == "wantread" or code == "sink timeout" then return "no ha respondido a tiempo" end
     return "sin conexión (" .. tostring(code) .. ")"
 end
 

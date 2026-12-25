@@ -54,6 +54,8 @@ Para buscar, el título y el autor (o el nombre del archivo) se envían a los se
 
 Se escriben en **Metadatos y Portadas › Claves de los servicios**.
 
+En **Probar y ordenar los modelos de Gemini** ves cuánto tarda cada modelo con tu clave y eliges cuáles usar y en qué orden. Si tu clave tiene la facturación activada, Google cobra cada petición.
+
 ### Requisitos
 
 KOReader 2025.08 o posterior.
