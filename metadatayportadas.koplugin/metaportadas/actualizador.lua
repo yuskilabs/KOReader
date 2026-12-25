@@ -6,7 +6,6 @@ solo entonces sustituye a la instalada: si algo falla, no se toca nada. ]]
 
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
-local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
 local NetworkMgr = require("ui/network/manager")
 local Red = require("metaportadas.red")
@@ -83,18 +82,32 @@ local function checkCode(folder)
     end
 end
 
--- Un zip con enlaces simbólicos podría escribir o borrar fuera de su carpeta.
-local function checkZip(zip_path)
-    local ok, Archiver = pcall(require, "ffi/archiver")
-    if not ok then return end -- versiones antiguas: extraen con unzip
+-- Extrae la carpeta del plugin del zip (que lo trae todo dentro de "KOReader-main/").
+-- No se usa la función de KOReader porque ha ido cambiando de sitio y de nombre.
+local function extract(zip_path, target)
+    local has_archiver, Archiver = pcall(require, "ffi/archiver")
+    if not has_archiver then -- KOReader anterior a 2025.08
+        assert(require("device"):unpackArchive(zip_path, target, true))
+        return
+    end
     local reader = Archiver.Reader:new()
     assert(reader:open(zip_path), "el archivo descargado está dañado")
-    local safe = true
+    local wanted = {}
     for entry in reader:iterate() do
-        if entry.mode ~= "file" and entry.mode ~= "directory" then safe = false end
+        local path = entry.path:match("^[^/]+/(.+)$")
+        if path and path:sub(1, #FOLDER + 1) == FOLDER .. "/" and entry.mode ~= "directory" then
+            -- Un enlace simbólico podría escribir fuera de la carpeta.
+            assert(entry.mode == "file", "el archivo descargado contiene enlaces")
+            wanted[#wanted + 1] = { from = entry.path, to = target .. "/" .. path }
+        end
+    end
+    local failure = reader.err
+    for _, item in ipairs(wanted) do
+        if failure then break end
+        if not reader:extractToPath(item.from, item.to) then failure = reader.err or "no se ha podido extraer" end
     end
     reader:close()
-    assert(safe, "el archivo descargado contiene enlaces")
+    if failure then error("el archivo descargado está dañado: " .. tostring(failure), 0) end
 end
 
 -- Sustituye la versión instalada por la del zip. Lanza un error si no puede.
@@ -104,9 +117,8 @@ function Actualizador.install(zip_path, version)
     local fresh, old = current .. ".nueva", current .. ".anterior"
     remove(fresh)
     local ok, err = pcall(function()
-        checkZip(zip_path)
         lfs.mkdir(fresh)
-        assert(Device:unpackArchive(zip_path, fresh, true))
+        extract(zip_path, fresh)
         local folder = fresh .. "/" .. FOLDER
         assert(versionIn(folder) == version, "la descarga no contiene la versión " .. version)
         checkCode(folder)

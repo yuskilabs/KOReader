@@ -1,5 +1,8 @@
 # Novedades
 
+## 3.0.3
+- Arreglada la actualización desde el menú en KOReader 2026.07.
+
 ## 3.0.2
 - Gemini usa primero su modelo más rápido (Flash-Lite), y Flash si ese falla.
 - La ficha enseña el año original de la obra cuando se conoce.
