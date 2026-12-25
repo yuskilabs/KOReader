@@ -66,7 +66,12 @@ function Ficha:facts(width)
     local items = {}
     if book.rating then items[#items + 1] = { "★ " .. Texto.oneDecimal(book.rating), "Valoración" } end
     if book.pages then items[#items + 1] = { tostring(book.pages), "Páginas" } end
-    if book.year then items[#items + 1] = { book.year, "Año" } end
+    -- Interesa cuándo se escribió; el de la edición, solo si no se sabe.
+    if book.original_year then
+        items[#items + 1] = { book.original_year, "Año original", 1.2 }
+    elseif book.year then
+        items[#items + 1] = { book.year, "Año" }
+    end
     if book.publisher then items[#items + 1] = { book.publisher, "Editorial", 1.5 } end
     if #items == 0 then return nil end
 

@@ -94,7 +94,7 @@ local function toEdition(book, spanish)
         volume = tonumber(field(saga, "position")),
         synopsis = Texto.paragraphs(book.description),
         publisher = Texto.line(field(field(spanish, "publisher"), "name")),
-        -- El año de la obra original no es el de la edición española.
+        original_year = year(book.release_year),
         year = year(field(spanish or book, "release_year")),
         pages = Texto.positive(field(spanish, "pages")) or Texto.positive(book.pages),
         language = spanish and "es" or nil,

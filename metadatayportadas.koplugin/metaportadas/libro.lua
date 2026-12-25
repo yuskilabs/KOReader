@@ -80,7 +80,7 @@ function Libro:useData(edition)
     self.title = title
     self.authors = edition.authors
     self.publisher = edition.publisher
-    self.year = edition.year
+    self.year, self.original_year = edition.year, edition.original_year
     self.pages = edition.pages
     self.language = edition.language
     self.isbn, self.isbn10 = edition.isbn, edition.isbn10
@@ -92,6 +92,7 @@ function Libro:useData(edition)
         if #self.authors == 0 then self.authors = other.authors end
         self.pages = self.pages or other.pages
         self.year = self.year or other.year
+        self.original_year = self.original_year or other.original_year
         self.publisher = self.publisher or other.publisher
         self.rating = self.rating or other.rating
         if not (self.isbn or self.isbn10) then self.isbn, self.isbn10 = other.isbn, other.isbn10 end

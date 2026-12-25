@@ -12,11 +12,12 @@ local Gemini = {}
 
 -- Nombres "latest": Google los apunta siempre al modelo vigente, así el plugin
 -- no deja de funcionar cuando retiran una versión.
--- Hay alguien esperando delante de la pantalla: un solo intento con cada uno y
--- poco razonamiento, que para limpiar una ficha sobra. El "lite" ya viene así.
+-- Hay alguien esperando delante de la pantalla: primero el más rápido, un solo
+-- intento con cada uno y poco razonamiento, que para limpiar una ficha sobra
+-- (el "lite" ya viene así).
 local MODELS = {
-    { name = "gemini-flash-latest", seconds = 20, thinking = "low" },
     { name = "gemini-flash-lite-latest", seconds = 12 },
+    { name = "gemini-flash-latest", seconds = 20, thinking = "low" },
 }
 local API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
 
@@ -130,6 +131,23 @@ function Gemini.polish(editions, options)
         synopsis = options.synopsis and Texto.paragraphs(card.sinopsis_es) or nil,
         tags = tags,
     }
+end
+
+-- Pregunta algo mínimo a cada modelo, para saber si va lento o qué error da.
+-- Devuelve una línea por modelo.
+function Gemini.test()
+    local socket = require("socket")
+    local out = {}
+    for _, model in ipairs(MODELS) do
+        local start = socket.gettime()
+        local payload = { fuentes = { { fuente = "prueba", titulo = "Red Rising", autor = "Pierce Brown", saga = "Red Rising" } } }
+        local data, err, code = request(model, payload, model.thinking)
+        if code == 400 and model.thinking then data, err = request(model, payload) end
+        local seconds = Texto.oneDecimal(socket.gettime() - start)
+        local name = data and Texto.line(data.modelVersion) or model.name
+        out[#out + 1] = ("%s\n%s en %s s"):format(name, data and "Responde" or "Falla: " .. tostring(err), seconds)
+    end
+    return table.concat(out, "\n\n")
 end
 
 -- Traduce solo una sinopsis (al elegir otra a mano).

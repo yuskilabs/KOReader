@@ -1,5 +1,10 @@
 # Novedades
 
+## 3.0.2
+- Gemini usa primero su modelo más rápido (Flash-Lite), y Flash si ese falla.
+- La ficha enseña el año original de la obra cuando se conoce.
+- «Probar Gemini», en el menú: dice cuánto tarda cada modelo o qué error da.
+
 ## 3.0.1
 - La sinopsis, la saga y las etiquetas salen en español aunque Gemini falle o no tenga clave: de reserva las traduce el traductor de Google.
 - Junta mejor las fuentes cuando una pone la saga en el título y otra no.
