@@ -39,12 +39,13 @@ local function reap(pid, fd)
 end
 
 --[[ jobs: lista de { id = "...", run = function() return valor | nil, error end }
+Con limit = segundos, el trabajo se corta antes que los demás.
 Cada "run" debe devolver solo datos (textos, números, tablas), porque el
 resultado viaja entre procesos.
 
 Al terminar llama a on_done(values, errors), dos tablas indexadas por id.
-Si el usuario toca el aviso, para todo y llama a on_cancel(); hint explica qué
-pasará entonces. ]]
+Si el usuario toca el aviso, para todo y llama a on_cancel(values) con lo que ya
+hubiera llegado; hint explica qué pasará entonces. ]]
 function Tareas.run(jobs, message, on_done, on_cancel, hint)
     local values, errors = {}, {}
     local waiting, active = {}, {}
@@ -106,7 +107,7 @@ function Tareas.run(jobs, message, on_done, on_cancel, hint)
                 ffiUtil.readAllFromFD(a.fd)
                 store(a.job, nil)
                 table.remove(active, i)
-            elseif os.time() - a.started > TIMEOUT_SECONDS then
+            elseif os.time() - a.started > (a.job.limit or TIMEOUT_SECONDS) then
                 ffiUtil.terminateSubProcess(a.pid)
                 reap(a.pid, a.fd)
                 store(a.job, { false, nil, "tiempo agotado" })
@@ -130,7 +131,7 @@ function Tareas.run(jobs, message, on_done, on_cancel, hint)
             dismiss_callback = function()
                 notice = nil
                 -- El aviso se está cerrando: lo siguiente se hace cuando acabe.
-                finish(on_cancel and function() UIManager:nextTick(on_cancel) end)
+                finish(on_cancel and function() UIManager:nextTick(function() on_cancel(values) end) end)
             end,
         }
         UIManager:show(notice)

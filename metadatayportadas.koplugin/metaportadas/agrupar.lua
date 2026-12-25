@@ -17,6 +17,7 @@ local function describe(edition)
     return {
         edition = edition,
         parts = parts,
+        segments = Texto.segments(title),
         words = words,
         count = count,
         authors = (Texto.words(table.concat(edition.authors, " "))),
@@ -36,6 +37,34 @@ local function findSagaHeads(infos)
     return sagas
 end
 
+-- Unas fuentes ponen la saga delante y otras no: "La Compañía Negra 1: La primera
+-- crónica", "La compañía negra. La primera crónica: Libro I" y "La primera crónica".
+local function sameName(a, b)
+    local sa, sb = a.segments, b.segments
+    if #sa == 0 or #sb == 0 then return false end
+    for i = 2, #sa do
+        if #sb == 1 and sa[i] == sb[1] then return true end
+        for j = 2, #sb do
+            if sa[i] == sb[j] and (sa[1] == sb[1] or (a.volume and a.volume == b.volume)) then return true end
+        end
+    end
+    if #sa == 1 then
+        for j = 2, #sb do
+            if sb[j] == sa[1] then return true end
+        end
+    end
+    return false
+end
+
+-- El primer libro de una saga se vende a veces solo con el nombre de la saga:
+-- "La compañía negra" es "La compañía negra. La primera crónica: Libro I".
+local function isFirstOfSaga(short, long)
+    return #short.segments == 1 and #long.segments > 1
+        and short.segments[1] == long.segments[1]
+        and short.count >= 2 and short.parts.numbers == "1"
+        and long.volume == 1
+end
+
 -- 0 = libros distintos, 1 = el mismo título.
 local function similarity(a, b, saga_heads, query_words)
     if next(a.authors) and next(b.authors) and Texto.shared(a.authors, b.authors) == 0 then
@@ -46,6 +75,8 @@ local function similarity(a, b, saga_heads, query_words)
     if pa.full == pb.full then return 1 end
     -- "Amanecer Rojo II: Hijo dorado" y "Hijo dorado"
     if pa.tail == pb.full or pb.tail == pa.full then return 0.95 end
+    if sameName(a, b) then return 0.95 end
+    if isFirstOfSaga(a, b) or isFirstOfSaga(b, a) then return 0.7 end
     if pa.numbers ~= pb.numbers then return 0 end
     if pa.tail ~= "" and pb.tail ~= "" then
         if Texto.shared((Texto.words(pa.tail)), (Texto.words(pb.tail))) == 0 then return 0 end
@@ -74,8 +105,27 @@ local function relevance(info, query_words, query_count)
     return found * 0.65 + exact * 0.35
 end
 
+-- Palabras de la consulta que son del título: se quitan las de los autores
+-- encontrados cuyo nombre completo está en ella.
+local function titleWords(query_words, infos)
+    local own = {}
+    for word in pairs(query_words) do own[word] = true end
+    for _, info in ipairs(infos) do
+        local complete = next(info.authors) ~= nil
+        for word in pairs(info.authors) do complete = complete and query_words[word] end
+        if complete then
+            for word in pairs(info.authors) do own[word] = nil end
+        end
+    end
+    local count = 0
+    for _ in pairs(own) do count = count + 1 end
+    return own, count
+end
+
 -- editions_by_source: { google = { edición, … }, … }, order: ids en orden.
--- Devuelve una lista de grupos { editions = { … }, title =, author = }.
+-- Devuelve una lista de grupos { editions = { … }, title =, author =, related = }.
+-- related es false si el título no tiene que ver con lo buscado: las fuentes
+-- rellenan con otros libros del mismo autor.
 function Agrupar.group(editions_by_source, order, query)
     local query_words, query_count = Texto.words(query)
     local infos = {}
@@ -96,6 +146,7 @@ function Agrupar.group(editions_by_source, order, query)
     -- Cada edición entra en el grupo con cuyo primer libro más se parezca.
     -- Se compara solo con el primero para no encadenar volúmenes de una saga.
     local saga_heads = findSagaHeads(infos)
+    local wanted, wanted_count = titleWords(query_words, infos)
     local groups = {}
     for _, info in ipairs(infos) do
         local best, best_value = nil, SAME_BOOK
@@ -113,6 +164,8 @@ function Agrupar.group(editions_by_source, order, query)
             groups[#groups + 1] = best
         end
         local source = info.edition.source
+        best.related = best.related or wanted_count == 0
+            or Texto.shared(info.words, wanted) >= wanted_count / 2
         if not best.by_source[source] then
             best.by_source[source] = info.edition
         end
@@ -129,6 +182,7 @@ function Agrupar.group(editions_by_source, order, query)
             title = group.first.edition.title,
             author = group.first.edition.authors[1],
             score = group.score,
+            related = group.related,
             order = #result,
         }
     end

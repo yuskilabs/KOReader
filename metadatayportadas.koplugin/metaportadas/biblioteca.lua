@@ -85,7 +85,7 @@ function Biblioteca.suggestQuery(path)
     local author = type(props.authors) == "string" and Texto.line(props.authors:match("[^\n;]+"))
     -- "Lynch, Scott" → "Scott Lynch"
     if author then author = author:gsub("^([^,]+),%s*([^,]+)$", "%2 %1") end
-    return author and (title .. " " .. author) or title
+    return author and (Texto.withoutAuthor(title, author) .. " " .. author) or Texto.line((title:gsub("_", " ")))
 end
 
 -- ¿Trae el propio archivo una saga? KOReader no permite ocultarla.

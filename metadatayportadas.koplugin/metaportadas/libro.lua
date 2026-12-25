@@ -19,7 +19,7 @@ local function sagaOf(edition)
     return title, edition.saga or saga, edition.volume or volume
 end
 
--- Lo que habría que pedir a Gemini para este grupo de ediciones.
+-- Lo que habría que traducir de este grupo de ediciones.
 function Libro.pending(editions)
     local spanish = firstWith(editions, function(e) return e.synopsis and Texto.isSpanish(e.synopsis) end)
     local any = firstWith(editions, function(e) return e.synopsis end)
@@ -28,7 +28,21 @@ function Libro.pending(editions)
         local tagged = firstWith(editions, function(e) return #e.tags > 0 end)
         tags = tagged and tagged.tags
     end
-    return { synopsis = not spanish and any and any.synopsis or nil, tags = tags }
+    local draft = Libro.new(editions)
+    return {
+        synopsis = not spanish and any and any.synopsis or nil,
+        tags = tags,
+        saga = draft.saga and not Config.sagaAlias(draft.saga_key) and draft.saga or nil,
+    }
+end
+
+-- La ficha de Gemini, con los huecos cubiertos por la traducción de reserva.
+function Libro.mergeCards(card, spare)
+    if not card or not spare then return card or spare end
+    if not (card.synopsis and Texto.isSpanish(card.synopsis)) then card.synopsis = spare.synopsis or card.synopsis end
+    card.saga_es = card.saga_es or spare.saga_es
+    card.tags = card.tags or spare.tags
+    return card
 end
 
 -- editions: una por fuente, ya completas. card: respuesta de Gemini o nil.
@@ -87,7 +101,7 @@ function Libro:useData(edition)
 end
 
 -- Nombre de saga: primero lo que el usuario corrigió otra vez, luego el nombre
--- español que da Gemini y, si no, el original.
+-- español que da Gemini o el traductor y, si no, el original.
 function Libro:setSaga(original, volume)
     self.saga_key = Texto.fold(original)
     self.saga = Config.sagaAlias(self.saga_key) or self.card.saga_es or original

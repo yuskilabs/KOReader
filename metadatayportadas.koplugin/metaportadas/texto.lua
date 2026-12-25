@@ -196,11 +196,59 @@ function Texto.parts(title)
     }
 end
 
+-- Trozos de un título largo, plegados y sin números ni "Libro I":
+-- "La Compañía Negra 1: La primera crónica" → { "la compania negra", "la primera cronica" }
+function Texto.segments(title)
+    local bare = title:gsub("%b()", " "):gsub("%b[]", " "):gsub("%.%s", "|"):gsub("[:/]", "|")
+    local list = {}
+    for piece in bare:gmatch("[^|]+") do
+        local kept = {}
+        for token in piece:gmatch("[^%s%p]+") do
+            if not (tonumber(token) or ROMAN[token] or MARKERS[Texto.fold(token)]) then kept[#kept + 1] = token end
+        end
+        local folded = Texto.fold(table.concat(kept, " "))
+        if folded ~= "" and not folded:find("edicion") and not folded:find("edition") then list[#list + 1] = folded end
+    end
+    return list
+end
+
+-- "La_primera_cronica_Glen_Cook" de "Glen Cook" → "La primera cronica". Hay
+-- archivos con el autor y los guiones bajos metidos en el propio título.
+function Texto.withoutAuthor(title, author)
+    title = Texto.line((title:gsub("_", " "))) or title
+    local names, count = {}, 0
+    for word in Texto.fold(author):gmatch("%S+") do names[word] = true; count = count + 1 end
+    local tokens = {}
+    for token in title:gmatch("%S+") do tokens[#tokens + 1] = token end
+    if count < 2 or #tokens <= count then return title end
+    local function isAuthor(first)
+        local seen, n = {}, 0
+        for i = first, first + count - 1 do
+            local word = Texto.fold(tokens[i])
+            if not names[word] or seen[word] then return false end
+            seen[word] = true
+            n = n + 1
+        end
+        return n == count
+    end
+    local rest
+    if isAuthor(#tokens - count + 1) then
+        rest = table.concat(tokens, " ", 1, #tokens - count)
+    elseif isAuthor(1) then
+        rest = table.concat(tokens, " ", count + 1)
+    end
+    rest = rest and rest:gsub("^[%s%-,:]+", ""):gsub("[%s%-,:]+$", "")
+    return rest and Texto.fold(rest) ~= "" and rest or title
+end
+
 -- Consulta a partir del nombre de archivo: entiende el propio patrón de
 -- renombrado ("Autor [Saga 02] - Título") y los guiones bajos.
 function Texto.queryFromFilename(name)
     name = name:gsub("%.[%w]+$", ""):gsub("_", " ")
-    name = name:gsub("%b[]", " "):gsub("%b()", " "):gsub("%s+%-%s+", " ")
+    name = name:gsub("%b[]", " "):gsub("%b()", " ")
+    local before, after = name:match("^(.-)%s+%-%s+(.+)$")
+    if before then name = Texto.withoutAuthor(before, after) .. " " .. after end
+    name = name:gsub("%s+%-%s+", " ")
     return Texto.trim((name:gsub("%s+", " ")))
 end
 

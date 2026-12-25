@@ -1,5 +1,15 @@
 # Novedades
 
+## 3.0.1
+- La sinopsis, la saga y las etiquetas salen en español aunque Gemini falle o no tenga clave: de reserva las traduce el traductor de Google.
+- Junta mejor las fuentes cuando una pone la saga en el título y otra no.
+- La búsqueda se limpia sola cuando el título del archivo trae guiones bajos o el autor repetido.
+- La lista de resultados enseña solo los libros que encajan; los demás quedan detrás de «Ver también otros libros».
+- El año ya no es el de la obra original cuando la edición es española.
+- Si Gemini falla, la ficha dice por qué.
+- La revisión con Gemini es más rápida: le pide razonar menos y no insiste si está saturado.
+- La espera de Gemini pasa de 90 a 35 segundos como máximo, y el aviso lo indica.
+
 ## 3.0.0
 - Plugin reescrito, con pantallas nuevas.
 - Busca en todas las fuentes a la vez, sin bloquear la pantalla, y se puede cancelar.

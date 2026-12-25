@@ -17,8 +17,8 @@ local KEYS = {
       use = "Limpia el título, busca el nombre español de la saga y traduce sinopsis y etiquetas." },
     { id = "hardcover", name = "Hardcover", hint = "En hardcover.app/account/api",
       use = "Necesaria para usar Hardcover: sagas, número de volumen y valoración." },
-    { id = "google", name = "Google Books (opcional)", hint = "En console.cloud.google.com, activando «Books API»",
-      use = "Funciona sin ella, pero Google limita las búsquedas seguidas." },
+    { id = "google", name = "Google Books (recomendada)", hint = "En console.cloud.google.com, activando «Books API»",
+      use = "Sin ella, Google rechaza ahora casi todas las búsquedas." },
     { id = "brave", name = "Brave Search", hint = "En api-dashboard.search.brave.com",
       use = "Añade hasta 9 portadas más encontradas en la web." },
 }

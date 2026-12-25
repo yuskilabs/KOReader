@@ -41,9 +41,11 @@ end
 
 -- Una petición. new_sink() crea el destino de los datos en cada intento. Con
 -- options.private no se siguen redirecciones: la clave iría a otro servidor.
+-- options.tries limita los intentos; options.retry es otro código que merece reintento.
 local function perform(options, new_sink)
     local last_code
-    for attempt = 1, #WAITS + 1 do
+    local tries = math.min(options.tries or #WAITS + 1, #WAITS + 1)
+    for attempt = 1, tries do
         local request_headers = {
             ["User-Agent"] = AGENT,
             ["Accept-Encoding"] = "identity",
@@ -67,7 +69,7 @@ local function perform(options, new_sink)
 
         if ok and tonumber(code) == 200 then return true end
         last_code = code
-        if not isTemporary(code) or attempt > #WAITS then break end
+        if not (isTemporary(code) or code == options.retry) or attempt >= tries then break end
         ffiUtil.sleep(WAITS[attempt])
     end
     return nil, explain(last_code), tonumber(last_code)

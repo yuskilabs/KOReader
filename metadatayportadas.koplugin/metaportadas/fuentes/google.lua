@@ -1,5 +1,5 @@
 -- Google Books: buenas sinopsis en español e ISBN. La clave es opcional, pero
--- sin ella Google limita bastante las consultas seguidas.
+-- sin ella Google rechaza casi todas las consultas (429).
 
 local Config = require("metaportadas.config")
 local Red = require("metaportadas.red")

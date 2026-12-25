@@ -24,6 +24,7 @@ local NetworkMgr = require("ui/network/manager")
 local Portadas = require("metaportadas.portadas")
 local Tareas = require("metaportadas.tareas")
 local Texto = require("metaportadas.texto")
+local Traductor = require("metaportadas.traductor")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local socket = require("socket")
@@ -302,13 +303,36 @@ function Sesion:polish(group, web_covers)
             self:fetchCover(function() self:showBook() end)
         end
     end
-    if self.mode == "portada" or not Gemini.isReady() then return ready(nil) end
+    self.gemini_error, self.spare_error = nil, nil
+    if self.mode == "portada" then return ready(nil) end
     local options = Libro.pending(group.editions)
-    Tareas.run({
-        { id = "gemini", run = function() return Gemini.polish(group.editions, options) end },
-    }, self:heading("Revisando título, saga y sinopsis…"), function(done)
-        ready(done.gemini)
-    end, function() ready(nil) end, "Toca para seguir sin Gemini.")
+    local jobs = {}
+    if Gemini.isReady() then
+        jobs[#jobs + 1] = { id = "gemini", limit = Gemini.LIMIT, run = function() return Gemini.polish(group.editions, options) end }
+    end
+    if options.synopsis or options.tags or options.saga then
+        jobs[#jobs + 1] = { id = "spare", limit = Traductor.LIMIT, run = function() return Traductor.card(options) end }
+    end
+    if #jobs == 0 then return ready(nil) end
+    Tareas.run(jobs, self:heading("Revisando título, saga y sinopsis…"), function(done, errors)
+        self.gemini_error = errors.gemini
+        self.spare_error = errors.spare or (done.spare and done.spare.error)
+        ready(Libro.mergeCards(done.gemini, done.spare))
+    end, function(done)
+        ready(Libro.mergeCards(done.gemini, done.spare))
+    end, Gemini.isReady() and Gemini.HINT or "Toca para seguir sin traducir.")
+end
+
+-- Quién ha fallado, para decirlo en la ficha.
+function Sesion:failures()
+    local list = {}
+    for _, name in ipairs(self.missing or {}) do list[#list + 1] = name end
+    if self.gemini_error then list[#list + 1] = "Gemini, " .. self.gemini_error end
+    -- El traductor solo importa si Gemini tampoco ha servido.
+    if self.spare_error and (self.gemini_error or not Gemini.isReady()) then
+        list[#list + 1] = "traductor, " .. self.spare_error
+    end
+    return list
 end
 
 -- Descarga portadas de tres en tres, por orden, hasta dar con una que funcione.
@@ -342,7 +366,7 @@ function Sesion:showBook()
         title = self:heading("Ficha"),
         subtitle = ffiUtil.basename(self:file()),
         book = book,
-        missing = self.missing,
+        missing = self:failures(),
         menu_callback = function() self:showResults() end,
         close_callback = function() self:leave() end,
         on_cover = function() self:chooseCover() end,
@@ -434,15 +458,19 @@ function Sesion:useSynopsis(edition, spanish, continue)
         self.book:useSynopsis(edition, translated)
         self:after(continue)
     end
-    if spanish or not Gemini.isReady() then return use(nil) end
+    if spanish then return use(nil) end
     if edition.translated then return use(edition.translated) end
-    Tareas.run({
-        { id = "gemini", run = function() return Gemini.translate(edition.synopsis) end },
-    }, "Traduciendo la sinopsis…", function(done, errors)
-        edition.translated = done.gemini
-        if errors.gemini then toast("No se ha podido traducir: " .. errors.gemini) end
-        use(done.gemini)
-    end, function() use(nil) end)
+    local jobs = {
+        { id = "spare", limit = Traductor.LIMIT, run = function() return Traductor.synopsis(edition.synopsis) end },
+    }
+    if Gemini.isReady() then
+        jobs[#jobs + 1] = { id = "gemini", limit = Gemini.LIMIT, run = function() return Gemini.translate(edition.synopsis) end }
+    end
+    Tareas.run(jobs, "Traduciendo la sinopsis…", function(done, errors)
+        edition.translated = done.gemini or done.spare
+        if not edition.translated then toast("No se ha podido traducir: " .. (errors.gemini or errors.spare)) end
+        use(edition.translated)
+    end, function(done) use(done.gemini or done.spare) end)
 end
 
 -- Al cerrar un paso intermedio puede que aún no haya portada descargada.
@@ -541,8 +569,16 @@ end
 
 -- Resultados: los libros encontrados y, debajo, cada resultado por separado.
 -- back: a dónde volver al cerrar la lista (por defecto, a la ficha).
-function Sesion:showResults(back)
+-- all: enseñar también los libros que no se parecen a lo buscado.
+function Sesion:showResults(back, all)
     local items = {}
+    local related = {}
+    for _, group in ipairs(self.groups) do
+        if group.related or group == self.group then related[#related + 1] = group end
+    end
+    if #related == 0 then related = self.groups end
+    local hidden = #self.groups - #related
+    if hidden == 0 then all = true end
     local function add(group, detail)
         items[#items + 1] = {
             title = group.title,
@@ -554,16 +590,20 @@ function Sesion:showResults(back)
             end,
         }
     end
-    local loose = 0
-    for _, group in ipairs(self.groups) do
+    for _, group in ipairs(all and self.groups or related) do
         local names = {}
         for _, edition in ipairs(group.editions) do names[#names + 1] = Fuentes.name(edition.source) end
-        loose = loose + #group.editions
         add(group, (group.author or "Autor desconocido") .. "  ·  " .. table.concat(names, " + "))
     end
     local total = 0
     for _, id in ipairs(self.order) do total = total + #(self.found[id] or {}) end
-    if total > #self.groups then
+    if not all then
+        items[#items + 1] = {
+            title = "Ver también otros libros (" .. hidden .. ")",
+            detail = "No se parecen a lo que has buscado",
+            callback = function() self:showResults(back, true) end,
+        }
+    elseif total > #self.groups then
         items[#items + 1] = { header = "Cada resultado por separado" }
         self.singles = self.singles_for == self.found and self.singles or {}
         self.singles_for = self.found

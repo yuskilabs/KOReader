@@ -12,8 +12,17 @@ local Gemini = {}
 
 -- Nombres "latest": Google los apunta siempre al modelo vigente, así el plugin
 -- no deja de funcionar cuando retiran una versión.
-local MODELS = { "gemini-flash-latest", "gemini-flash-lite-latest" }
+-- Hay alguien esperando delante de la pantalla: un solo intento con cada uno y
+-- poco razonamiento, que para limpiar una ficha sobra. El "lite" ya viene así.
+local MODELS = {
+    { name = "gemini-flash-latest", seconds = 20, thinking = "low" },
+    { name = "gemini-flash-lite-latest", seconds = 12 },
+}
 local API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+
+-- Lo que se espera como mucho, sumando los dos modelos.
+Gemini.LIMIT = 35
+Gemini.HINT = ("Suele tardar unos segundos; como mucho, %d.\nToca para seguir sin Gemini."):format(Gemini.LIMIT)
 
 local INSTRUCTIONS = [[
 Eres bibliotecario en una biblioteca de España. Recibes en JSON las fichas de UN MISMO libro según varias fuentes y devuelves una ficha limpia.
@@ -23,7 +32,7 @@ Responde solo con un objeto JSON con estas claves:
 - "autor": nombre y apellidos del autor principal, en ese orden.
 - "saga": nombre de la saga tal y como lo da la fuente, o null si ninguna indica saga.
 - "numero": número del volumen dentro de la saga, o null.
-- "saga_es": nombre con el que esa saga se ha publicado realmente en España. Es un dato editorial, no una traducción literal. Por ejemplo, "Red Rising" es "Amanecer rojo". Si no estás seguro, repite el nombre original.
+- "saga_es": nombre con el que esa saga se ha publicado realmente en España. Es un dato editorial, no una traducción literal. Por ejemplo, "Red Rising" es "Amanecer rojo". Si no lo sabes, da una traducción natural al español; nunca lo dejes en otro idioma salvo que sea un nombre propio.
 - "sinopsis_es": traducción natural al español de España del campo "traducir_sinopsis", sin añadir ni quitar nada y con los mismos párrafos. null si no viene ese campo.
 - "etiquetas_es": las etiquetas de "traducir_etiquetas" en español, con el nombre habitual en una librería y en el mismo orden. null si no viene ese campo.
 
@@ -38,22 +47,35 @@ function Gemini.isReady()
     return Config.secret("gemini") ~= nil
 end
 
+local function request(model, payload, thinking)
+    return Red.json{
+        url = API:format(model.name),
+        private = true,
+        headers = { ["x-goog-api-key"] = Config.secret("gemini") },
+        block = model.seconds,
+        total = model.seconds,
+        tries = 1,
+        json = {
+            systemInstruction = { parts = { { text = INSTRUCTIONS } } },
+            contents = { { role = "user", parts = { { text = JSON.encode(payload) } } } },
+            generationConfig = {
+                temperature = 0,
+                responseMimeType = "application/json",
+                thinkingConfig = thinking and { thinkingLevel = thinking } or nil,
+            },
+        },
+    }
+end
+
 local function ask(payload)
     local err, code
     for _, model in ipairs(MODELS) do
         local data
-        data, err, code = Red.json{
-            url = API:format(model),
-            private = true,
-            headers = { ["x-goog-api-key"] = Config.secret("gemini") },
-            block = 40,
-            total = 60,
-            json = {
-                systemInstruction = { parts = { { text = INSTRUCTIONS } } },
-                contents = { { role = "user", parts = { { text = JSON.encode(payload) } } } },
-                generationConfig = { temperature = 0, responseMimeType = "application/json" },
-            },
-        }
+        data, err, code = request(model, payload, model.thinking)
+        if code == 400 and model.thinking then
+            -- Puede que el modelo vigente no admita ese ajuste.
+            data, err, code = request(model, payload)
+        end
         if data then
             local candidate = type(data.candidates) == "table" and data.candidates[1]
             local content = type(candidate) == "table" and candidate.content
