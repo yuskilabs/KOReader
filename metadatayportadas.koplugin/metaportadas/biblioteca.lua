@@ -100,18 +100,32 @@ end
 
 local ORIGINALS = DataStorage:getDataDir() .. "/metaportadas_originales"
 
--- ¿Se puede quitar? Si KOReader guarda el progreso según el contenido del
--- archivo ("hash"), al cambiarlo lo perdería.
-function Biblioteca.canRemoveSaga(path)
-    if not path:lower():match("%.epub$") or isOpen(path) then return false end
-    if G_reader_settings:readSetting("document_metadata_folder") == "hash" then return false end
+-- Por qué no se puede quitar, o nil si se puede.
+function Biblioteca.sagaObstacle(path)
+    if not path:lower():match("%.epub$") then return "solo sé quitarla de los epub" end
+    if isOpen(path) then return "el libro está abierto; ciérralo y vuelve a aplicar" end
+end
+
+-- KOReader puede guardar el progreso según el contenido del archivo ("hash").
+-- Entonces la copia tiene que tener la misma huella, o el progreso se perdería.
+local function usesHash(path)
+    if G_reader_settings:readSetting("document_metadata_folder") == "hash" then return true end
     local _, location = DocSettings:findSidecarFile(path)
-    return location ~= "hash"
+    return location == "hash"
 end
 
 -- Trabajo para tareas.lua: prepara al lado del libro la copia sin la saga.
 function Biblioteca.sagaJob(path)
-    return { id = "epub", run = function() return Epub.removeSaga(path, path .. ".nuevo") end }
+    local by_hash = usesHash(path)
+    return { id = "epub", run = function()
+        local copy = path .. ".nuevo"
+        Epub.removeSaga(path, copy)
+        local util = require("util")
+        if by_hash and util.partialMD5(copy) ~= util.partialMD5(path) then
+            return nil, "KOReader perdería tu progreso en este libro"
+        end
+        return true
+    end }
 end
 
 function Biblioteca.discardSagaJob(path)

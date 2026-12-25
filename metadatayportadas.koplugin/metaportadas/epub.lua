@@ -1,9 +1,11 @@
 --[[ Quita la saga escrita dentro de un EPUB. Es lo único del plugin que modifica
 el archivo del libro, y solo si el usuario lo pide.
 
-Un EPUB es un zip. No se vuelve a comprimir: se copia byte a byte y solo se
-cambia el archivo .opf, el de los metadatos. Así el texto, las imágenes y las
-posiciones de lectura no pueden variar. ]]
+Un EPUB es un zip. No se vuelve a comprimir: se copia entero, byte a byte, y al
+final se añaden el .opf nuevo (los metadatos) y un índice que apunta a él, como
+hace cualquier programa al actualizar un zip. Así el texto y las imágenes no
+pueden variar, y KOReader, que reconoce los libros por unas muestras de su
+contenido, lo sigue viendo como el mismo: progreso, estadísticas y sincronización. ]]
 
 local bit = require("bit")
 
@@ -55,7 +57,7 @@ local function readAt(file, offset, size)
     return data
 end
 
--- Índice del zip: { entries = { { name =, offset =, record = } … }, start =, tail = }
+-- Índice del zip: { entries = { { name =, record = } … }, tail = }
 local function readIndex(file)
     local size = file:seek("end")
     local reach = math.min(size, 65557) -- el comentario final mide 65535 como mucho
@@ -80,12 +82,11 @@ local function readIndex(file)
         local total = 46 + name_size + u16(index, pos + 30) + u16(index, pos + 32)
         entries[i] = {
             name = index:sub(pos + 46, pos + 45 + name_size),
-            offset = u32(index, pos + 42),
             record = index:sub(pos, pos + total - 1),
         }
         pos = pos + total
     end
-    return { entries = entries, start = start, tail = last:sub(at) }
+    return { entries = entries, tail = last:sub(at) }
 end
 
 -- Contenido de uno de los archivos del zip.
@@ -153,57 +154,47 @@ function Epub.withoutSaga(opf)
     return opf, removed
 end
 
--- Escribe en target una copia de path sin la saga. Lanza un error si no puede.
+-- Escribe una copia de path sin la saga. Lanza un error si no puede.
 local function rewrite(input, output, path)
     local index = readIndex(input)
     local opf = findOpf(path, index.entries)
     assert(u16(opf.record, 9) % 2 == 0, "está protegido")
     local content, removed = Epub.withoutSaga(extract(path, opf.name))
     assert(removed > 0, "no encuentro la saga en sus metadatos")
-    local crc, size = p32(crc32(content)), p32(#content)
 
     local function write(data) assert(output:write(data)) end
-    local ordered = {}
-    for i, entry in ipairs(index.entries) do ordered[i] = entry end
-    table.sort(ordered, function(a, b) return a.offset < b.offset end)
-
-    local written = 0
-    if ordered[1].offset > 0 then
-        write(readAt(input, 0, ordered[1].offset))
-        written = ordered[1].offset
-    end
-    for i, entry in ipairs(ordered) do
-        local finish = ordered[i + 1] and ordered[i + 1].offset or index.start
-        entry.moved = written
-        if entry == opf then
-            local header = readAt(input, entry.offset, 30)
-            assert(header:sub(1, 4) == "PK\3\4", "el zip está dañado")
-            -- Sin comprimir y sin datos extra; del original quedan la fecha y,
-            -- de las opciones, si el nombre está en UTF-8.
-            local flags = p16(bit.band(u16(header, 7), 0x800))
-            local date = header:sub(11, 14)
-            write("PK\3\4" .. p16(20) .. flags .. p16(0) .. date .. crc .. size .. size
-                .. p16(#entry.name) .. p16(0) .. entry.name)
-            write(content)
-            written = written + 30 + #entry.name + #content
-            local record = entry.record
-            entry.record = record:sub(1, 6) .. p16(20) .. flags .. p16(0) .. date .. crc .. size .. size .. record:sub(29)
-        else
-            local at = entry.offset
-            while at < finish do
-                local step = math.min(CHUNK, finish - at)
-                write(readAt(input, at, step))
-                at = at + step
-            end
-            written = written + finish - entry.offset
+    -- Del final antiguo se borra la marca: el motor de lectura de KOReader podría
+    -- encontrarla antes que la nueva y seguir usando el índice viejo.
+    local at, size = 0, input:seek("end")
+    local mark = size - #index.tail
+    while at < size do
+        if at == mark then
+            write("\0\0\0\0")
+            at = at + 4
         end
+        local step = math.min(CHUNK, (at < mark and mark or size) - at)
+        write(readAt(input, at, step))
+        at = at + step
     end
-    local start = written
+
+    -- El .opf nuevo, sin comprimir. Del original quedan la fecha y, de las
+    -- opciones, si el nombre está en UTF-8.
+    local crc, length = p32(crc32(content)), p32(#content)
+    local flags = p16(bit.band(u16(opf.record, 9), 0x800))
+    local date = opf.record:sub(13, 16)
+    write("PK\3\4" .. p16(20) .. flags .. p16(0) .. date .. crc .. length .. length
+        .. p16(#opf.name) .. p16(0) .. opf.name)
+    write(content)
+    opf.record = opf.record:sub(1, 6) .. p16(20) .. flags .. p16(0) .. date .. crc .. length .. length
+        .. opf.record:sub(29, 42) .. p32(size) .. opf.record:sub(47)
+
+    local start = size + 30 + #opf.name + #content
+    local finish = start
     for _, entry in ipairs(index.entries) do
-        write(entry.record:sub(1, 42) .. p32(entry.moved) .. entry.record:sub(47))
-        written = written + #entry.record
+        write(entry.record)
+        finish = finish + #entry.record
     end
-    write(index.tail:sub(1, 12) .. p32(written - start) .. p32(start) .. index.tail:sub(21))
+    write(index.tail:sub(1, 12) .. p32(finish - start) .. p32(start) .. index.tail:sub(21))
     return opf.name, content, #index.entries
 end
 

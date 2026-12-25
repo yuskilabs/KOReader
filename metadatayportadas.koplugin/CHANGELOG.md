@@ -1,5 +1,9 @@
 # Novedades
 
+## 3.2.1
+- La saga del archivo se puede quitar también si KOReader guarda el progreso por el contenido del libro («hash»).
+- Si no se puede quitar, dice por qué.
+
 ## 3.2.0
 - Si el epub trae escrita una saga que el libro no tiene, el plugin se ofrece a quitarla del archivo. Guarda el original en koreader/metaportadas_originales.
 

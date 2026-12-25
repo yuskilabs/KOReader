@@ -727,9 +727,9 @@ function Sesion:apply(what)
         if ok and saved then
             if what.data then done[#done + 1] = "datos" end
             own_saga = what.data and not book.saga and Biblioteca.ownSaga(path) or nil
-            if own_saga and not Biblioteca.canRemoveSaga(path) then
-                problems[#problems + 1] = "La saga que se sigue viendo está dentro del propio archivo "
-                    .. "y en este libro no puedo quitarla."
+            local obstacle = own_saga and Biblioteca.sagaObstacle(path)
+            if obstacle then
+                problems[#problems + 1] = ("El archivo trae escrita la saga «%s» y no puedo quitarla: %s."):format(own_saga, obstacle)
                 own_saga = nil
             end
             if what.synopsis then done[#done + 1] = "sinopsis" end
