@@ -30,20 +30,26 @@ end
 
 function Ficha:headline(width, height)
     local book = self.book
-    local group = VerticalGroup:new{ align = "left" }
+    local group
     local function add(widget, gap)
         if #group > 0 then table.insert(group, Piezas.vspace(gap or 6)) end
         table.insert(group, widget)
     end
     local long = #book.title > 45
-    add(Piezas.text(book.title, { kind = "serif", size = long and 21 or 25, width = width, lines = 4 }))
-    if #book.authors > 0 then
-        add(Piezas.text(table.concat(book.authors, ", "), { size = 18, width = width, lines = 2 }), 6)
-    end
     local saga = book:sagaText()
-    if saga then
-        add(Piezas.rule(px(36), nil), 9)
-        add(Piezas.text(saga, { kind = "bold", size = 17, width = width, lines = 2 }), 7)
+    -- Si con todas las líneas no cabe, se recorta primero el título.
+    for lines = 4, 1, -1 do
+        group = VerticalGroup:new{ align = "left" }
+        add(Piezas.text(book.title, { kind = "serif", size = long and 21 or 25, width = width, lines = lines }))
+        if #book.authors > 0 then
+            add(Piezas.text(table.concat(book.authors, ", "), { size = 18, width = width, lines = lines > 2 and 2 or 1 }), 6)
+        end
+        if saga then
+            add(Piezas.rule(px(36), nil), 9)
+            add(Piezas.text(saga, { kind = "bold", size = 17, width = width, lines = 2 }), 7)
+        end
+        if Piezas.measure(group) <= height then break end
+        if lines > 1 then group:free() end
     end
     if #book.tags > 0 then
         local used = Piezas.measure(group)
@@ -103,25 +109,33 @@ function Ficha:facts(width)
     }
 end
 
+-- De dónde sale cada cosa. Va al lado de la portada, debajo del título, para no
+-- quitarle sitio a la sinopsis.
 function Ficha:origin(width)
     local book = self.book
     local group = VerticalGroup:new{ align = "left" }
-    local function add(text, color)
-        if #group > 0 then table.insert(group, Piezas.vspace(2)) end
-        table.insert(group, Piezas.line(text, { size = 14, width = width, color = color }))
+    local function add(text)
+        table.insert(group, Piezas.line(text, { size = 13, width = width, color = Piezas.GRAY }))
     end
-    local from = "Datos: " .. Fuentes.name(book.data_from)
+    add("Datos: " .. Fuentes.name(book.data_from))
     if book.synopsis then
-        from = from .. "  ·  Sinopsis: " .. Fuentes.name(book.synopsis_from)
-            .. (book.synopsis_translated and " (traducida)" or "")
+        add("Sinopsis: " .. Fuentes.name(book.synopsis_from) .. (book.synopsis_translated and " (traducida)" or ""))
     end
-    add(from, Piezas.GRAY)
     local cover = book.cover
     if cover and cover.file then
-        add(("Portada: %s  ·  %d × %d"):format(book.coverLabel(cover), cover.file.w, cover.file.h), Piezas.GRAY)
+        add(("Portada: %s  ·  %d × %d"):format(book.coverLabel(cover), cover.file.w, cover.file.h))
     end
-    if self.missing and #self.missing > 0 then add("Sin respuesta: " .. table.concat(self.missing, ", ")) end
     return group
+end
+
+-- Título, autor y saga arriba; las fuentes, abajo, a la altura del pie de la portada.
+function Ficha:side(width, height)
+    local origin = self:origin(width)
+    return VerticalGroup:new{
+        align = "left",
+        self:headline(width, height - origin:getSize().h),
+        origin,
+    }
 end
 
 function Ficha:body(width, height)
@@ -134,7 +148,7 @@ function Ficha:body(width, height)
         align = "top",
         LeftContainer:new{ dimen = Geom:new{ w = cover_w, h = top }, self:coverBlock(cover_w, top) },
         Piezas.hspace(16),
-        self:headline(width - cover_w - gap, top),
+        self:side(width - cover_w - gap, top),
     })
     table.insert(group, Piezas.vspace(12))
     local facts = self:facts(width)
@@ -143,8 +157,10 @@ function Ficha:body(width, height)
         table.insert(group, Piezas.vspace(8))
     end
 
-    local origin = self:origin(width)
-    local room = height - Piezas.measure(group) - origin:getSize().h - px(18)
+    -- Solo cuando algo ha fallado.
+    local failed = self.missing and #self.missing > 0
+        and Piezas.line("Sin respuesta: " .. table.concat(self.missing, ", "), { size = 14, width = width })
+    local room = height - Piezas.measure(group) - (failed and failed:getSize().h or 0) - px(18)
     if self.book.synopsis then
         self.scroller = ScrollTextWidget:new{
             text = self.book.synopsis,
@@ -161,8 +177,10 @@ function Ficha:body(width, height)
             Piezas.line("Ninguna fuente trae sinopsis", { size = 16, color = Piezas.GRAY }),
         })
     end
-    table.insert(group, Piezas.vspace(6))
-    table.insert(group, origin)
+    if failed then
+        table.insert(group, Piezas.vspace(6))
+        table.insert(group, failed)
+    end
 
     return require("ui/widget/container/topcontainer"):new{
         dimen = Geom:new{ w = width, h = height },

@@ -1,5 +1,8 @@
 # Novedades
 
+## 3.1.2
+- Las fuentes de los datos, la sinopsis y la portada van ahora junto a la portada, y la sinopsis gana ese espacio.
+
 ## 3.1.1
 - Compara la portada de cada fuente y se queda con la de más calidad, sin pasar de lo que aprovecha la pantalla de un Kindle.
 - Reconoce mejor el mismo libro en Apple Books cuando allí solo lleva el nombre de la saga.
