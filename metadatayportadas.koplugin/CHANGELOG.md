@@ -1,5 +1,10 @@
 # Novedades
 
+## 3.1.1
+- Compara la portada de cada fuente y se queda con la de más calidad, sin pasar de lo que aprovecha la pantalla de un Kindle.
+- Reconoce mejor el mismo libro en Apple Books cuando allí solo lleva el nombre de la saga.
+- La ficha dice de dónde sale la portada y qué tamaño tiene.
+
 ## 3.1.0
 - «Probar y ordenar los modelos de Gemini», en el menú: prueba todos los que admite tu clave con un libro de ejemplo y eliges cuáles usar y en qué orden.
 

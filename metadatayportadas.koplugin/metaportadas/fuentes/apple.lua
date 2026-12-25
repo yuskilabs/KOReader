@@ -17,7 +17,7 @@ local SHELF_NAMES = { Libros = true, Books = true }
 local function covers(url)
     if type(url) ~= "string" then return {} end
     local list = {}
-    for _, side in ipairs{ 1200, 600 } do
+    for _, side in ipairs{ 1600, 600 } do
         local resized, changed = url:gsub("/%d+x%d+bb", ("/%dx%dbb"):format(side, side))
         if changed > 0 then list[#list + 1] = resized end
     end

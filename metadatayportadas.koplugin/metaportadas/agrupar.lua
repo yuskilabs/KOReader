@@ -93,6 +93,22 @@ local function similarity(a, b, saga_heads, query_words)
     return common >= 2 and common / math.max(a.count, b.count) or 0
 end
 
+-- Un título puede no parecerse al primero del grupo y sí, sin duda, a otro: la
+-- "La compañía negra" de Apple no se parece a "La primera crónica" de Google,
+-- pero Hardcover trae los dos nombres juntos.
+local function similarToOther(group, info)
+    for _, other in ipairs(group.members) do
+        local same_author = not (next(other.authors) and next(info.authors))
+            or Texto.shared(other.authors, info.authors) > 0
+        if not same_author or (other.volume and info.volume and other.volume ~= info.volume) then return 0 end
+    end
+    for i = 2, #group.members do
+        local other = group.members[i]
+        if sameName(other, info) or isFirstOfSaga(info, other) or isFirstOfSaga(other, info) then return 0.65 end
+    end
+    return 0
+end
+
 -- Cuánto se parece una edición a la consulta: que estén todas las palabras
 -- buscadas pesa más que el que sobren otras en el título.
 local function relevance(info, query_words, query_count)
@@ -152,6 +168,7 @@ function Agrupar.group(editions_by_source, order, query)
         local best, best_value = nil, SAME_BOOK
         for _, group in ipairs(groups) do
             local value = similarity(group.first, info, saga_heads, query_words)
+            if value < SAME_BOOK then value = similarToOther(group, info) end
             local free = not group.by_source[info.edition.source]
             -- Si esa fuente ya está en el grupo, solo cuenta un título idéntico
             -- (otra edición del mismo libro); si no lo es, será otro libro.
@@ -160,7 +177,7 @@ function Agrupar.group(editions_by_source, order, query)
             end
         end
         if not best then
-            best = { first = info, by_source = {}, score = info.score }
+            best = { first = info, members = { info }, by_source = {}, score = info.score }
             groups[#groups + 1] = best
         end
         local source = info.edition.source
@@ -168,6 +185,7 @@ function Agrupar.group(editions_by_source, order, query)
             or Texto.shared(info.words, wanted) >= wanted_count / 2
         if not best.by_source[source] then
             best.by_source[source] = info.edition
+            if info ~= best.first then table.insert(best.members, info) end
         end
     end
 

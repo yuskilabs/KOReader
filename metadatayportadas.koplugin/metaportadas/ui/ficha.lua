@@ -105,16 +105,23 @@ end
 
 function Ficha:origin(width)
     local book = self.book
-    local parts = { "Datos: " .. Fuentes.name(book.data_from) }
+    local group = VerticalGroup:new{ align = "left" }
+    local function add(text, color)
+        if #group > 0 then table.insert(group, Piezas.vspace(2)) end
+        table.insert(group, Piezas.line(text, { size = 14, width = width, color = color }))
+    end
+    local from = "Datos: " .. Fuentes.name(book.data_from)
     if book.synopsis then
-        parts[#parts + 1] = "Sinopsis: " .. Fuentes.name(book.synopsis_from)
+        from = from .. "  ·  Sinopsis: " .. Fuentes.name(book.synopsis_from)
             .. (book.synopsis_translated and " (traducida)" or "")
     end
-    -- Si faltó alguna fuente, eso es lo que conviene saber.
-    if self.missing and #self.missing > 0 then
-        return Piezas.line("Sin respuesta: " .. table.concat(self.missing, ", "), { size = 14, width = width })
+    add(from, Piezas.GRAY)
+    local cover = book.cover
+    if cover and cover.file then
+        add(("Portada: %s  ·  %d × %d"):format(book.coverLabel(cover), cover.file.w, cover.file.h), Piezas.GRAY)
     end
-    return Piezas.line(table.concat(parts, "  ·  "), { size = 14, width = width, color = Piezas.GRAY })
+    if self.missing and #self.missing > 0 then add("Sin respuesta: " .. table.concat(self.missing, ", ")) end
+    return group
 end
 
 function Ficha:body(width, height)

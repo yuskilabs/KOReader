@@ -335,26 +335,39 @@ function Sesion:failures()
     return list
 end
 
--- Descarga portadas de tres en tres, por orden, hasta dar con una que funcione.
-function Sesion:fetchCover(continue)
-    local jobs = {}
-    for i, cover in ipairs(self.book.covers) do
-        if cover.file then
-            self.book.cover = cover
-            return continue()
+-- Descarga la portada de cada fuente y se queda con la mejor. Las de la web, de
+-- tres en tres, solo si las de las fuentes no sirven o son pequeñas.
+function Sesion:fetchCover(continue, web_tried)
+    local covers = self.book.covers
+    local jobs, web_jobs = {}, {}
+    for i, cover in ipairs(covers) do
+        if not cover.file and not cover.failed then
+            local list = cover.source == "brave" and web_jobs or jobs
+            if cover.source ~= "brave" or #web_jobs < 3 then list[#list + 1] = Portadas.job(cover, i) end
         end
-        if #jobs < 3 and not cover.failed then jobs[#jobs + 1] = Portadas.job(cover, i) end
     end
-    if #jobs == 0 then return continue() end
-    Tareas.run(jobs, self:heading("Descargando la portada…"), function(done, errors)
-        for i, cover in ipairs(self.book.covers) do
+    local best = Portadas.best(covers)
+    if #jobs == 0 and not Portadas.isGood(best) and not (best and web_tried) then
+        jobs, web_tried = web_jobs, true
+    end
+    if #jobs == 0 then
+        self.book.cover = best
+        return continue()
+    end
+    local function store(done, errors)
+        for i, cover in ipairs(covers) do
             cover.file = done[i] or cover.file
             if errors[i] then cover.failed = true end
-            if cover.file and not self.book.cover then self.book.cover = cover end
         end
-        if self.book.cover then return continue() end
-        self:fetchCover(continue)
-    end, continue, "Toca para seguir sin portada.")
+    end
+    Tareas.run(jobs, self:heading("Buscando la mejor portada…"), function(done, errors)
+        store(done, errors)
+        self:fetchCover(continue, web_tried)
+    end, function(done)
+        store(done, {})
+        self.book.cover = Portadas.best(covers)
+        continue()
+    end, "Toca para seguir con lo que haya.")
 end
 
 -- 4. La ficha -----------------------------------------------------------------------

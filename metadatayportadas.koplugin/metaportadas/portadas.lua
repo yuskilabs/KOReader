@@ -98,6 +98,40 @@ local function fetch(cover, base)
     return nil, reason
 end
 
+-- Cuánto vale una portada. A partir de este tamaño ya llena la pantalla de un
+-- Kindle, así que tener más píxeles no suma.
+local ENOUGH_W, ENOUGH_H = 1100, 1650
+local LOW_H = 600 -- por debajo se ve borrosa a pantalla completa
+
+local function quality(file)
+    local value = math.min(file.w, ENOUGH_W) * math.min(file.h, ENOUGH_H)
+    local ratio = file.w / file.h
+    -- Cuadradas (audiolibros), apaisadas o tiras: seguramente no es la del libro.
+    if ratio < 0.5 or ratio > 0.9 then value = value * 0.2 end
+    return value
+end
+
+-- La de más calidad de las ya descargadas. Si se parecen, gana la primera, que
+-- es la de la fuente preferida. Las de la web pueden ser de otra edición o de
+-- otro libro: solo ganan si las demás son pequeñas.
+function Portadas.best(covers)
+    local best, best_value
+    for _, cover in ipairs(covers) do
+        if cover.file then
+            local value = quality(cover.file)
+            local web = cover.source == "brave" and best and best.source ~= "brave"
+            if not best or (value > best_value * 1.15 and not (web and best.file.h >= LOW_H)) then
+                best, best_value = cover, value
+            end
+        end
+    end
+    return best
+end
+
+function Portadas.isGood(cover)
+    return cover ~= nil and cover.file.h >= LOW_H
+end
+
 -- Trabajo para tareas.lua que descarga una portada.
 function Portadas.job(cover, id)
     counter = counter + 1
