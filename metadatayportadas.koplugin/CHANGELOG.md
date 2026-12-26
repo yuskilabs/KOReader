@@ -1,5 +1,8 @@
 # Novedades
 
+## 3.2.3
+- Se quita un dato que KOReader ya no usa y que dejaba un aviso en el registro al arrancar. No cambia nada en el uso.
+
 ## 3.2.2
 - Al quitar la saga de un epub ya no se guarda una copia del original. Antes de sustituirlo se comprueba que el libro nuevo es igual en todo lo demás.
 
