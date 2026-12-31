@@ -15,6 +15,7 @@ local Cola = require("kozy.cola")
 local Datos = require("kozy.datos")
 local Lienzo = require("kozy.lienzo")
 local Portadas = require("kozy.portadas")
+local Sagas = require("kozy.sagas")
 
 local Pantalla = Lienzo:extend{
     name = "kozy",
@@ -59,6 +60,7 @@ function Pantalla:ficha(file, w, h)
     if not ficha then
         ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
         ficha.file, ficha.w, ficha.h = file, w, h
+        if not ficha.provisional then Sagas.apuntar(file, ficha.serie, ficha.serie_num) end
         self.fichas[file] = ficha
     end
     return ficha
@@ -91,12 +93,15 @@ end
 
 function Pantalla:componer()
     self:vaciar()
+    self.zona_libro = nil
     self:cabecera(self:px(34))
     self:libroActual(self:px(112))
     self:ritmo(self:px(642))
     self:siguientes(self:px(840))
     self:botonBiblioteca(self:px(1220))
     self:barra(self:px(1322))
+    -- La última, para que «Empezar» quede por encima.
+    if self.zona_libro then self:zona(unpack(self.zona_libro)) end
 end
 
 function Pantalla:cabecera(y)
@@ -151,20 +156,30 @@ function Pantalla:libroActual(y)
         self:poner(self:texto{ serie, n = 28, w = w, color = GRIS }, x, ty)
     end
 
+    self:zonaLibro(ficha, y)
+    if Datos.terminado(libro.estado, libro.avance) then
+        self:libroTerminado(libro, x, y + m.actual_h, w)
+        return
+    end
+
     -- El avance se apoya en el borde inferior de la portada.
     local fondo = y + m.actual_h
-    local terminado = libro.estado == "complete"
-    local avance = terminado and 1 or math.min(math.max(libro.avance, 0), 1)
-    local detalle
-    if terminado then
-        detalle = "Terminado"
-    elseif libro.paginas and libro.paginas > 0 then
+    local avance = math.min(math.max(libro.avance, 0), 1)
+    local detalle, prevision
+    if libro.paginas and libro.paginas > 0 then
         local pagina = math.floor(avance * libro.paginas + 0.5)
         local quedan = libro.paginas - pagina
         detalle = quedan == 1 and "Queda 1 página" or "Quedan " .. quedan .. " páginas"
         if libro.ritmo and quedan > 0 then
             detalle = detalle .. ", unos " .. Datos.tiempo(quedan * libro.ritmo)
+            prevision = self.stats and Datos.fin(quedan * libro.ritmo, self.stats.total)
         end
+    end
+    if prevision then
+        local widget = self:texto{ prevision, n = 28, w = w, color = GRIS }
+        fondo = fondo - widget:getSize().h
+        self:poner(widget, x, fondo)
+        fondo = fondo - self:px(4)
     end
     if detalle then
         local widget = self:texto{ detalle, n = 28, w = w }
@@ -185,9 +200,43 @@ function Pantalla:libroActual(y)
             fondo + cifra:getBaseline() - leido:getBaseline())
     end
 
-    self:zona(m.margen, y, self.ancho - 2 * m.margen, m.actual_h,
-        function() self:abrir(libro.file) end,
-        function() self:menuActual(ficha) end)
+end
+
+function Pantalla:zonaLibro(ficha, y)
+    local m = self.medidas
+    self.zona_libro = { m.margen, y, self.ancho - 2 * m.margen, m.actual_h,
+        function() self:abrir(ficha.file) end,
+        function() self:menuActual(ficha) end }
+end
+
+-- Libro acabado: lo que te ha llevado y el primero de la cola, listo para empezar.
+function Pantalla:libroTerminado(libro, x, fondo, w)
+    local siguiente = self.cola[1]
+    if siguiente then
+        local h = self:px(76)
+        fondo = fondo - h
+        self:caja(x, fondo, w, h, NEGRO, true)
+        local texto = self:texto{ "Empezar", n = 30, negrita = true }
+        local tam = texto:getSize()
+        self:poner(texto, x + (w - tam.w) / 2, fondo + (h - tam.h) / 2)
+        self:zona(x, fondo, w, h, function() self:abrir(siguiente.file) end,
+            function() self:menuCola(siguiente, 1, self.fichas[siguiente.file]) end, true)
+        local titulo = self:parrafo{ self.fichas[siguiente.file].titulo, n = 32, negrita = true, w = w, h = self:px(84), linea = 0.1 }
+        fondo = fondo - self:px(16) - titulo:getSize().h
+        self:poner(titulo, x, fondo)
+        local rotulo = self:texto{ "Ahora toca", n = 28, color = GRIS }
+        fondo = fondo - self:px(4) - rotulo:getSize().h
+        self:poner(rotulo, x, fondo)
+        fondo = fondo - self:px(18)
+        self:caja(x, fondo, w, math.max(1, self:px(2)), CLARO)
+        fondo = fondo - self:px(16)
+    end
+    local lado = self:px(44)
+    local texto = "Terminado"
+    if libro.leido and libro.leido >= 60 then texto = texto .. " en " .. Datos.tiempo(libro.leido) end
+    self:poner(self:icono("hecho", lado), x, fondo - lado)
+    local widget = self:texto{ texto, n = 30, w = w - lado - self:px(14) }
+    self:poner(widget, x + lado + self:px(14), fondo - lado + (lado - widget:getSize().h) / 2)
 end
 
 function Pantalla:ritmo(y)
@@ -458,6 +507,7 @@ end
 
 function Pantalla:onCloseWidget()
     self.cerrada = true
+    Sagas.guardar()
     self:vaciar()
     self:soltarPortadas()
     if self.plugin.pantalla == self then self.plugin.pantalla = nil end

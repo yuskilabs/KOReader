@@ -10,10 +10,20 @@ local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
 
+local Cola = require("kozy.cola")
+local Datos = require("kozy.datos")
 local Lienzo = require("kozy.lienzo")
+local Panel = require("kozy.panel")
 local Portadas = require("kozy.portadas")
+local Sagas = require("kozy.sagas")
 
 local COLUMNAS, FILAS = 4, 3
+local MAX_ULTIMOS = 60
+local ORDENES = {
+    { "nombre", "Por nombre", "nombre" },
+    { "saga", "Por saga y número", "ordenar" },
+    { "ultimos", "Últimos añadidos", "historial" },
+}
 
 local Biblioteca = Lienzo:extend{
     name = "kozy_biblioteca",
@@ -57,6 +67,24 @@ local function listar(ruta)
     return ordenar(carpetas), ordenar(libros)
 end
 
+-- Cada saga junta y por su número; los libros sueltos, detrás y por nombre.
+local function ordenarPorSaga(ruta, libros)
+    local saga = Sagas.deCarpeta(ruta)
+    for _, libro in ipairs(libros) do
+        local serie, num = saga(libro.path, libro.nombre)
+        libro.serie, libro.num = serie, num or math.huge
+    end
+    table.sort(libros, function(a, b)
+        if a.serie and b.serie then
+            if a.serie ~= b.serie then return ffiUtil.strcoll(a.serie, b.serie) end
+            if a.num ~= b.num then return a.num < b.num end
+        elseif a.serie or b.serie then
+            return a.serie ~= nil
+        end
+        return ffiUtil.strcoll(a.nombre, b.nombre)
+    end)
+end
+
 -- Los cuatro primeros libros de una carpeta, entrando en las sagas si hace falta.
 local function asomarse(carpeta)
     if carpeta.muestra then return end
@@ -78,9 +106,19 @@ end
 
 function Biblioteca:entrar(ruta, desde)
     self.ruta = ruta
-    local carpetas, libros = listar(ruta)
-    self.items = carpetas
-    for _, libro in ipairs(libros) do self.items[#self.items + 1] = libro end
+    self.orden_libros = self.plugin.settings:readSetting("orden") or "nombre"
+    if self.orden_libros == "ultimos" then -- sin carpetas: todos los de dentro, lo nuevo primero
+        self.items = {}
+        for i, libro in ipairs(Cola.ultimos(ruta)) do
+            if i > MAX_ULTIMOS then break end
+            self.items[i] = { path = libro[1], nombre = libro[1]:match("([^/]+)$") }
+        end
+    else
+        local carpetas, libros = listar(ruta)
+        if self.orden_libros == "saga" then ordenarPorSaga(ruta, libros) end
+        self.items = carpetas
+        for _, libro in ipairs(libros) do self.items[#self.items + 1] = libro end
+    end
     self.pagina = 1
     for i, item in ipairs(self.items) do -- al subir, vuelve a la página donde estabas
         if item.path == desde then self.pagina = math.ceil(i / (COLUMNAS * FILAS)) end
@@ -92,8 +130,18 @@ function Biblioteca:mostrar()
     self:vaciar()
     self:soltarPortadas()
     self:componer()
+    if self:recolocar() then return end
     UIManager:setDirty(self, "ui")
     self:pedir()
+end
+
+-- Al saber la saga de un libro que no la tenía apuntada, su sitio puede cambiar.
+function Biblioteca:recolocar()
+    local nueva = self.saga_nueva
+    self.saga_nueva = nil
+    if not nueva or self.orden_libros ~= "saga" then return false end
+    self:recargar()
+    return true
 end
 
 function Biblioteca:ficha(file, w, h)
@@ -102,6 +150,7 @@ function Biblioteca:ficha(file, w, h)
     if not ficha then
         ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
         ficha.file, ficha.w, ficha.h = file, w, h
+        if not ficha.provisional and Sagas.apuntar(file, ficha.serie, ficha.serie_num) then self.saga_nueva = true end
         self.fichas[id] = ficha
         self.orden[#self.orden + 1] = ficha
     end
@@ -165,7 +214,7 @@ end
 function Biblioteca:lectura(file, x, y, w, h)
     local info = BookList.getBookInfo(file)
     if not info.been_opened then return end
-    if info.status == "complete" then
+    if Datos.terminado(info.status, info.percent_finished) then
         local lado = self:px(52)
         self:poner(self:icono("hecho", lado), x + w - lado - self:px(8), y + h - lado - self:px(8))
     elseif info.percent_finished then
@@ -208,16 +257,31 @@ function Biblioteca:carpeta(item, x, y, w, h)
         function() self.ui.file_chooser:showFileDialog({ path = item.path, text = item.nombre .. "/" }) end)
 end
 
+function Biblioteca:elegirOrden()
+    local items = {}
+    for i, orden in ipairs(ORDENES) do
+        items[i] = { icono = orden[3], texto = orden[2], actual = orden[1] == self.orden_libros, tocar = function()
+            self.plugin.settings:saveSetting("orden", orden[1])
+            self.plugin.settings:flush()
+            self:entrar(self.ruta)
+        end }
+    end
+    Panel.abrir{ titulo = "Ordenar la biblioteca", columnas = 3, items = items }
+end
+
 function Biblioteca:pie(y)
-    if self.paginas < 2 then return end
     local lado = self:px(48)
+    local m = self:px(56)
+    self:poner(self:icono("ordenar", lado), m, y)
+    self:zona(0, y - self:px(16), m + lado + self:px(70), self.alto, function() self:elegirOrden() end)
+    if self.paginas < 2 then return end
     local texto = self:texto{ self.pagina .. " de " .. self.paginas, n = 28 }
     local tam = texto:getSize()
     local cx = self.ancho / 2
     self:poner(texto, cx - tam.w / 2, y + (lado - tam.h) / 2)
     if self.pagina > 1 then
         self:poner(self:icono("anterior", lado), cx - self:px(190), y)
-        self:zona(0, y - self:px(16), cx - self:px(60), self.alto, function() self:pasar(-1) end)
+        self:zona(cx - self:px(330), y - self:px(16), self:px(270), self.alto, function() self:pasar(-1) end)
     end
     if self.pagina < self.paginas then
         self:poner(self:icono("siguiente", lado), cx + self:px(142), y)
@@ -254,6 +318,7 @@ function Biblioteca:pedir()
     local function repasar()
         self.repaso = nil
         if self.cerrada or self.fichas ~= fichas then return end
+        if self:recolocar() then return end
         self:vaciar()
         self:componer()
         UIManager:setDirty(self, "ui")
@@ -261,6 +326,7 @@ function Biblioteca:pedir()
     Portadas.preparar(pedidos, function(p)
         if self.cerrada or self.fichas ~= fichas then return end
         fichas[p.file .. "|" .. p.w] = nil
+        self:ficha(p.file, p.w, p.h)
         if not self.repaso then
             self.repaso = repasar
             UIManager:scheduleIn(1, repasar)
@@ -288,6 +354,7 @@ end
 
 function Biblioteca:onCloseWidget()
     self.cerrada = true
+    Sagas.guardar()
     self:vaciar()
     self:soltarPortadas()
     if self.plugin.biblioteca == self then self.plugin.biblioteca = nil end

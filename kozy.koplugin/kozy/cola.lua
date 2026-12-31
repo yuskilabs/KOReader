@@ -1,11 +1,11 @@
 --[[ Los libros en cola: los que eliges tú y, si quedan huecos, sugerencias. ]]
 
-local DataStorage = require("datastorage")
 local DocSettings = require("docsettings")
 local DocumentRegistry = require("document/documentregistry")
-local SQ3 = require("lua-ljsqlite3/init")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
+
+local Sagas = require("kozy.sagas")
 
 local Cola = { huecos = 4 }
 
@@ -59,33 +59,8 @@ function Cola.descartar(settings, file)
     settings:flush()
 end
 
--- Siguientes de la saga, según el índice que KOReader ya tiene de la biblioteca.
-local function siguientes(libro)
-    local salida = {}
-    local path = DataStorage:getSettingsDir() .. "/bookinfo_cache.sqlite3"
-    if not libro or not libro.serie or not libro.serie_num or lfs.attributes(path, "mode") ~= "file" then
-        return salida
-    end
-    local ok, db = pcall(SQ3.open, path, "ro")
-    if not ok then return salida end
-    pcall(function()
-        db:set_busy_timeout(300)
-        local stmt = db:prepare([[SELECT directory, filename FROM bookinfo
-            WHERE series = ? AND series_index > ? ORDER BY series_index LIMIT 12;]])
-        stmt:bind(libro.serie, libro.serie_num)
-        local row = stmt:step()
-        while row do
-            salida[#salida + 1] = row[1] .. row[2]
-            row = stmt:step()
-        end
-        stmt:close()
-    end)
-    db:close()
-    return salida
-end
-
-local function buscarRecientes()
-    local home = G_reader_settings:readSetting("home_dir")
+-- Todos los libros de una carpeta y las que tiene dentro, del último añadido al primero.
+function Cola.ultimos(dir)
     local todos, vistos = {}, 0
     local function recorrer(dir)
         local ok, iter, obj = pcall(lfs.dir, dir)
@@ -106,8 +81,13 @@ local function buscarRecientes()
             end
         end
     end
-    if home then recorrer(home:gsub("/+$", "")) end
+    if dir then recorrer((dir:gsub("/+$", ""))) end
     table.sort(todos, function(a, b) return a[2] > b[2] end)
+    return todos
+end
+
+local function buscarRecientes()
+    local todos = Cola.ultimos(G_reader_settings:readSetting("home_dir"))
     local salida = {}
     for _, item in ipairs(todos) do
         if #salida >= 16 then break end
@@ -148,7 +128,9 @@ function Cola.montar(settings, actual)
                 end
             end
         end
-        completar(siguientes(actual), 2)
+        if actual and actual.serie and actual.serie_num then
+            completar(Sagas.siguientes(actual.serie, actual.serie_num), 2)
+        end
         if #salida < Cola.huecos then
             recientes = recientes or buscarRecientes()
             completar(recientes)
