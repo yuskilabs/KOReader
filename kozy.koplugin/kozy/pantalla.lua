@@ -297,18 +297,41 @@ function Pantalla:verFicha(file)
     self.ui.bookinfo:show(doc_settings)
 end
 
+-- Lo mismo que ofrece la biblioteca al mantener pulsado un libro: información,
+-- reiniciar, lo que añada Metadatos y Portadas, y el menú entero de KOReader.
+function Pantalla:filasLibro(file, cerrar)
+    local util_fm = require("apps/filemanager/filemanagerutil")
+    local filas = { {
+        { text = "Información", callback = function() cerrar() self:verFicha(file) end },
+        util_fm.genResetSettingsButton(file, function() cerrar() self:recargar() end),
+    } }
+    local extra = self.ui.file_dialog_added_buttons
+    for id, i in pairs(extra and extra.index or {}) do
+        if id:match("^metadatayportadas") then
+            for _, boton in ipairs(extra[i](file, true) or {}) do
+                local hacer = boton.callback
+                boton.callback = function()
+                    cerrar()
+                    hacer()
+                end
+                filas[2] = filas[2] or {}
+                table.insert(filas[2], boton)
+            end
+        end
+    end
+    filas[#filas + 1] = { { text = "Más opciones…", callback = function()
+        cerrar()
+        self.ui.file_chooser:showFileDialog({ path = file, is_file = true, text = file:match("([^/]+)$") })
+    end } }
+    return filas
+end
+
 function Pantalla:menuActual(ficha)
     local dialog
-    local function boton(text, callback)
-        return { { text = text, callback = function() UIManager:close(dialog) callback() end } }
-    end
-    dialog = ButtonDialog:new{
-        title = ficha.titulo, title_align = "center",
-        buttons = {
-            boton("Seguir leyendo", function() self:abrir(ficha.file) end),
-            boton("Información del libro", function() self:verFicha(ficha.file) end),
-        },
-    }
+    local function cerrar() UIManager:close(dialog) end
+    local filas = self:filasLibro(ficha.file, cerrar)
+    table.insert(filas, 1, { { text = "Seguir leyendo", callback = function() cerrar() self:abrir(ficha.file) end } })
+    dialog = ButtonDialog:new{ title = ficha.titulo, title_align = "center", buttons = filas }
     UIManager:show(dialog)
 end
 
@@ -318,7 +341,7 @@ function Pantalla:menuCola(item, i, ficha)
         return { text = text, callback = function() UIManager:close(dialog) callback() end }
     end
     local filas = { { boton("Abrir", function() self:abrir(item.file) end),
-        boton("Información", function() self:verFicha(item.file) end) } }
+        boton("Poner otro libro aquí", function() self:elegirLibro(i) end) } }
     if item.elegido then
         filas[#filas + 1] = {
             boton("Quitar de la cola", function() Cola.quitar(self.settings, item.file) self:recargar() end),
@@ -334,7 +357,10 @@ function Pantalla:menuCola(item, i, ficha)
     if i > 1 then mover[1] = boton("◀ Leer antes", function() self:mover(i, i - 1) end) end
     if i < #self.cola then mover[#mover + 1] = boton("Leer después ▶", function() self:mover(i, i + 1) end) end
     if mover[1] then table.insert(filas, 2, mover) end
-    filas[#filas + 1] = { boton("Poner otro libro aquí", function() self:elegirLibro(i) end) }
+    filas[#filas + 1] = {} -- separador
+    for _, fila in ipairs(self:filasLibro(item.file, function() UIManager:close(dialog) end)) do
+        filas[#filas + 1] = fila
+    end
     dialog = ButtonDialog:new{
         title = item.elegido and ficha.titulo or ficha.titulo .. "\n(sugerencia)", title_align = "center",
         buttons = filas,
