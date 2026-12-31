@@ -42,6 +42,14 @@ function KOzy:init()
         end
         local fm = self.ui
         fm.onHome = function() return self:onMostrarKOzy() end
+        -- Seleccionar varios libros se hace en el explorador: se abre en esa misma carpeta.
+        local seleccionar = fm.onToggleSelectMode
+        fm.onToggleSelectMode = function(...)
+            local ruta = self.biblioteca and self.biblioteca.ruta
+            self:hide()
+            if ruta and ruta ~= fm.file_chooser.path then fm.file_chooser:changeToPath(ruta) end
+            return seleccionar(...)
+        end
         self.pendiente = true
     end
 end
@@ -66,6 +74,7 @@ function KOzy:show()
     local Pantalla = require("kozy.pantalla")
     self.pantalla = Pantalla:new{ plugin = self, ui = self.ui, settings = self.settings }
     UIManager:show(self.pantalla, "flashui")
+    self:seguirCambios()
 end
 
 function KOzy:hide()
@@ -97,7 +106,11 @@ function KOzy:showLibrary()
     UIManager:show(biblioteca, "ui")
     self:hide()
     self.biblioteca = biblioteca
-    -- El menú de un libro avisa al explorador de sus cambios: que lleguen también aquí.
+    self:seguirCambios()
+end
+
+-- El menú de un libro avisa al explorador de sus cambios: que lleguen también aquí.
+function KOzy:seguirCambios()
     local chooser = self.ui.file_chooser
     if not chooser.kozy then
         chooser.kozy = true
@@ -105,6 +118,7 @@ function KOzy:showLibrary()
         chooser.refreshPath = function(...)
             refrescar(...)
             if self.biblioteca then self.biblioteca:recargar() end
+            if self.pantalla then self.pantalla:recargar() end
         end
     end
 end
@@ -150,10 +164,6 @@ KOzy.onToggleNightMode = KOzy.actualizarEstado
 KOzy.onSetNightMode = KOzy.actualizarEstado
 KOzy.onCharging = KOzy.actualizarEstado
 KOzy.onNotCharging = KOzy.actualizarEstado
-
-function KOzy:onBookMetadataChanged()
-    if self.pantalla then self.pantalla:recargar() end
-end
 
 -- Botón al mantener pulsado un libro en la biblioteca.
 function KOzy:addFileButton()
