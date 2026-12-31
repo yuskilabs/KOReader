@@ -1,0 +1,441 @@
+--[[ La pantalla. Se compone una vez, se dibuja y espera: no hay nada en marcha. ]]
+
+local Blitbuffer = require("ffi/blitbuffer")
+local BookList = require("ui/widget/booklist")
+local ButtonDialog = require("ui/widget/buttondialog")
+local Device = require("device")
+local Geom = require("ui/geometry")
+local TextBoxWidget = require("ui/widget/textboxwidget")
+local UIManager = require("ui/uimanager")
+local logger = require("logger")
+local time = require("ui/time")
+
+local Atajos = require("kozy.atajos")
+local Cola = require("kozy.cola")
+local Datos = require("kozy.datos")
+local Lienzo = require("kozy.lienzo")
+local Portadas = require("kozy.portadas")
+
+local Pantalla = Lienzo:extend{
+    name = "kozy",
+    covers_fullscreen = true,
+}
+local NEGRO, GRIS, CLARO = Lienzo.NEGRO, Lienzo.GRIS, Lienzo.CLARO
+
+function Pantalla:init()
+    local inicio = time.now()
+    self:preparar()
+    self:reenviar()
+    self.fichas = {}
+    self:consultar()
+    self:componer()
+    logger.info(string.format("KOzy: pantalla lista en %d ms", time.to_ms(time.now() - inicio)))
+    self:pedirPortadas()
+end
+
+-- Consulta de datos -----------------------------------------------------------
+
+function Pantalla:consultar()
+    self.medidas = {
+        margen = self:px(56),
+        actual_w = self:px(330), actual_h = self:px(495),
+        cola_w = self:px(219), cola_h = self:px(322),
+    }
+    local m = self.medidas
+    self.actual = Datos.actual()
+    self.stats = Datos.estadisticas(self.actual)
+    if self.actual then self:ficha(self.actual.file, m.actual_w, m.actual_h) end
+    local saga
+    if self.actual then
+        local ficha = self.fichas[self.actual.file]
+        saga = { file = self.actual.file, serie = ficha.serie, serie_num = ficha.serie_num }
+    end
+    self.cola, self.elegidos = Cola.montar(self.settings, saga)
+    for _, item in ipairs(self.cola) do self:ficha(item.file, m.cola_w, m.cola_h) end
+end
+
+function Pantalla:ficha(file, w, h)
+    local ficha = self.fichas[file]
+    if not ficha then
+        ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
+        ficha.file, ficha.w, ficha.h = file, w, h
+        self.fichas[file] = ficha
+    end
+    return ficha
+end
+
+function Pantalla:pedirPortadas()
+    local pedidos, fichas = {}, self.fichas
+    local function pedir(file)
+        local ficha = self.fichas[file]
+        if ficha.provisional then pedidos[#pedidos + 1] = { file = file, w = ficha.w, h = ficha.h } end
+    end
+    if self.actual then pedir(self.actual.file) end
+    for _, item in ipairs(self.cola) do pedir(item.file) end
+    Portadas.preparar(pedidos, function(pedido)
+        if self.cerrada or not self.fichas[pedido.file] then return end
+        self.fichas[pedido.file] = nil
+        local ficha = self:ficha(pedido.file, pedido.w, pedido.h)
+        if ficha.provisional then return end
+        if self.actual and self.actual.file == pedido.file and ficha.serie then
+            -- Ahora se sabe la saga: la cola puede cambiar.
+            self:recargar()
+        else
+            self:componer()
+            UIManager:setDirty(self, "ui", ficha.region)
+        end
+    end, function() return not self.cerrada and self.fichas == fichas end)
+end
+
+-- Composición -----------------------------------------------------------------
+
+function Pantalla:componer()
+    self:vaciar()
+    self:cabecera(self:px(34))
+    self:libroActual(self:px(112))
+    self:ritmo(self:px(642))
+    self:siguientes(self:px(840))
+    self:botonBiblioteca(self:px(1220))
+    self:barra(self:px(1322))
+end
+
+function Pantalla:cabecera(y)
+    local m = self.medidas.margen
+    self.texto_fecha = Datos.fecha()
+    self:poner(self:texto{ self.texto_fecha, n = 28, color = GRIS }, m, y)
+    if Device:hasBattery() then
+        local carga, dibujo = self:bateria()
+        local widget = self:texto{ carga .. " %", n = 28, color = GRIS }
+        local lado = self:px(44)
+        local x = self.ancho - m - lado
+        self:poner(self:icono(dibujo, lado), x, y - self:px(2))
+        self:poner(widget, x - self:px(10) - widget:getSize().w, y)
+    end
+end
+
+function Pantalla:bateria()
+    local powerd = Device:getPowerDevice()
+    local carga = powerd:getCapacity()
+    if powerd:isCharging() then return carga, "bateria_carga" end
+    return carga, carga > 65 and "bateria_llena" or carga > 25 and "bateria_media" or "bateria_baja"
+end
+
+function Pantalla:libroActual(y)
+    local m = self.medidas
+    local libro = self.actual
+    if not libro then
+        self:poner(TextBoxWidget:new{
+            text = "Aún no has abierto ningún libro.\nElige el primero en la biblioteca.",
+            face = self:letra("cfont", 38), width = self.ancho - 2 * m.margen, alignment = "center",
+        }, m.margen, y + self:px(180))
+        return
+    end
+    local ficha = self.fichas[libro.file]
+    self:portada(ficha, m.margen, y, m.actual_w, m.actual_h, 32)
+    ficha.region = Geom:new{ x = 0, y = y, w = self.ancho, h = m.actual_h }
+
+    local x = m.margen + m.actual_w + self:px(44)
+    local w = self.ancho - m.margen - x
+    local ty = y
+    local titulo = TextBoxWidget:new{
+        text = ficha.titulo, face = self:letra("tfont", 48), bold = true, width = w,
+        height = self:px(190), height_adjust = true, height_overflow_show_ellipsis = true, line_height = 0.15,
+    }
+    ty = ty + self:poner(titulo, x, ty).h + self:px(14)
+    if ficha.autor then
+        ty = ty + self:poner(self:texto{ ficha.autor, n = 32, w = w }, x, ty).h + self:px(6)
+    end
+    if ficha.serie then
+        local serie = ficha.serie
+        if ficha.serie_num then serie = serie .. " · " .. string.format("%g", ficha.serie_num) end
+        self:poner(self:texto{ serie, n = 28, w = w, color = GRIS }, x, ty)
+    end
+
+    -- El avance se apoya en el borde inferior de la portada.
+    local fondo = y + m.actual_h
+    local terminado = libro.estado == "complete"
+    local avance = terminado and 1 or math.min(math.max(libro.avance, 0), 1)
+    local detalle
+    if terminado then
+        detalle = "Terminado"
+    elseif libro.paginas and libro.paginas > 0 then
+        local pagina = math.floor(avance * libro.paginas + 0.5)
+        local quedan = libro.paginas - pagina
+        detalle = quedan == 1 and "Queda 1 página" or "Quedan " .. quedan .. " páginas"
+        if libro.ritmo and quedan > 0 then
+            detalle = detalle .. ", unos " .. Datos.tiempo(quedan * libro.ritmo)
+        end
+    end
+    if detalle then
+        local widget = self:texto{ detalle, n = 28, w = w }
+        fondo = fondo - widget:getSize().h
+        self:poner(widget, x, fondo)
+        fondo = fondo - self:px(18)
+    end
+    local grueso = self:px(12)
+    fondo = fondo - grueso
+    self:caja(x, fondo, w, grueso, CLARO)
+    self:caja(x, fondo, w * avance, grueso, NEGRO)
+    local cifra = self:texto{ math.floor(avance * 100) .. " %", letra = "tfont", n = 64, negrita = true }
+    fondo = fondo - self:px(10) - cifra:getSize().h
+    self:poner(cifra, x, fondo)
+    if libro.leido and libro.leido >= 60 then
+        local leido = self:texto{ Datos.tiempo(libro.leido) .. " leyendo", n = 28, color = GRIS }
+        self:poner(leido, self.ancho - m.margen - leido:getSize().w,
+            fondo + cifra:getBaseline() - leido:getBaseline())
+    end
+
+    self:zona(m.margen, y, self.ancho - 2 * m.margen, m.actual_h,
+        function() self:abrir(libro.file) end,
+        function() self:menuActual(ficha) end)
+end
+
+function Pantalla:ritmo(y)
+    local m = self.medidas.margen
+    self:caja(m, y, self.ancho - 2 * m, math.max(1, self:px(2)), CLARO)
+    local stats = self.stats
+    if not stats then
+        self:poner(self:texto{ "Las estadísticas de lectura de KOReader están desactivadas.", n = 28, color = GRIS },
+            m, y + self:px(70))
+        return
+    end
+    y = y + self:px(28)
+    local hoy = stats.semana[7]
+    local cifras = {
+        { Datos.tiempo(hoy), "hoy" },
+        { Datos.tiempo(stats.total), "en 7 días" },
+        { stats.racha == 1 and "1 día" or stats.racha .. " días", "de racha" },
+    }
+    local x, columna = m, self:px(218)
+    for i, cifra in ipairs(cifras) do
+        local alto = self:poner(self:texto{ cifra[1], letra = "tfont", n = 36, negrita = true, w = columna - self:px(12) },
+            x, y + self:px(14)).h
+        self:poner(self:texto{ cifra[2], n = 26, color = GRIS }, x, y + self:px(22) + alto)
+        x = x + columna
+    end
+    -- Los siete últimos días; hoy, en negro.
+    local maximo = math.max(unpack(stats.semana))
+    local ancho, hueco, alto = self:px(28), self:px(13), self:px(84)
+    x = self.ancho - m - 7 * ancho - 6 * hueco
+    for i, segundos in ipairs(stats.semana) do
+        local h = maximo > 0 and math.floor(alto * segundos / maximo) or 0
+        if segundos > 0 then h = math.max(h, self:px(6)) else h = math.max(2, self:px(3)) end
+        self:caja(x, y + alto - h, ancho, h, i == 7 and NEGRO or Blitbuffer.COLOR_DARK_GRAY)
+        local letra = self:texto{ Datos.letra(7 - i), n = 22, color = i == 7 and NEGRO or GRIS, negrita = i == 7 }
+        self:poner(letra, x + (ancho - letra:getSize().w) / 2, y + alto + self:px(8))
+        x = x + ancho + hueco
+    end
+end
+
+function Pantalla:siguientes(y)
+    local m = self.medidas
+    self:poner(self:texto{ "A continuación", n = 28, color = GRIS }, m.margen, y - self:px(26))
+    y = y + self:px(30)
+    local hueco = (self.ancho - 2 * m.margen - Cola.huecos * m.cola_w) / (Cola.huecos - 1)
+    for i = 1, Cola.huecos do
+        local x = math.floor(m.margen + (i - 1) * (m.cola_w + hueco))
+        local item = self.cola[i]
+        if item then
+            local ficha = self.fichas[item.file]
+            self:portada(ficha, x, y, m.cola_w, m.cola_h, 26)
+            ficha.region = Geom:new{ x = x, y = y, w = m.cola_w, h = m.cola_h }
+            self:zona(x, y, m.cola_w, m.cola_h,
+                function() self:abrir(item.file) end,
+                function() self:menuCola(item, i, ficha) end)
+        else
+            self:caja(x, y, m.cola_w, m.cola_h, CLARO, true)
+            local lado = self:px(56)
+            self:poner(self:icono("anadir", lado), x + (m.cola_w - lado) / 2, y + (m.cola_h - lado) / 2)
+            self:zona(x, y, m.cola_w, m.cola_h, function() self:elegirLibro() end)
+        end
+    end
+end
+
+function Pantalla:botonBiblioteca(y)
+    local m = self.medidas.margen
+    local w, h = self.ancho - 2 * m, self:px(84)
+    self:caja(m, y, w, h, NEGRO, true)
+    local lado = self:px(44)
+    local texto = self:texto{ "Biblioteca", n = 32, negrita = true }
+    local tam = texto:getSize()
+    local x = m + (w - lado - self:px(16) - tam.w) / 2
+    self:poner(self:icono("biblioteca", lado), x, y + (h - lado) / 2)
+    self:poner(texto, x + lado + self:px(16), y + (h - tam.h) / 2)
+    self:zona(m, y, w, h, function() self.plugin:showLibrary() end, nil, true)
+end
+
+function Pantalla:barra(y)
+    local lista = Atajos.leer(self.settings)
+    local m = self:px(24)
+    local w = (self.ancho - 2 * m) / Atajos.total
+    local lado = self:px(52)
+    self.estado = self:leerEstado()
+    for i = 1, Atajos.total do
+        local x = m + (i - 1) * w
+        local nombre, dibujo = Atajos.aspecto(lista[i])
+        if nombre then
+            self:poner(self:icono(dibujo, lado), x + (w - lado) / 2, y + self:px(12))
+            local texto = self:texto{ nombre, n = 24, w = w - self:px(12) }
+            self:poner(texto, x + (w - texto:getSize().w) / 2, y + self:px(74))
+        end
+        self:zona(x, y, w, self.alto - y,
+            nombre and function() Atajos.ejecutar(lista[i]) end or function() Atajos.elegirAccion(self.plugin, i) end,
+            function() Atajos.editar(self.plugin, i) end, nombre ~= nil)
+    end
+end
+
+function Pantalla:abrir(file)
+    if require("libs/libkoreader-lfs").attributes(file, "mode") ~= "file" then
+        self:recargar()
+        return
+    end
+    self.plugin:openBook(file)
+end
+
+function Pantalla:verFicha(file)
+    local doc_settings = BookList.hasBookBeenOpened(file) and BookList.getDocSettings(file) or file
+    self.ui.bookinfo:show(doc_settings)
+end
+
+function Pantalla:menuActual(ficha)
+    local dialog
+    local function boton(text, callback)
+        return { { text = text, callback = function() UIManager:close(dialog) callback() end } }
+    end
+    dialog = ButtonDialog:new{
+        title = ficha.titulo, title_align = "center",
+        buttons = {
+            boton("Seguir leyendo", function() self:abrir(ficha.file) end),
+            boton("Información del libro", function() self:verFicha(ficha.file) end),
+        },
+    }
+    UIManager:show(dialog)
+end
+
+function Pantalla:menuCola(item, i, ficha)
+    local dialog
+    local function boton(text, callback)
+        return { text = text, callback = function() UIManager:close(dialog) callback() end }
+    end
+    local filas = { { boton("Abrir", function() self:abrir(item.file) end),
+        boton("Información", function() self:verFicha(item.file) end) } }
+    if item.elegido then
+        filas[#filas + 1] = {
+            boton("Quitar de la cola", function() Cola.quitar(self.settings, item.file) self:recargar() end),
+            boton("Ordenar la cola", function() self:ordenar() end),
+        }
+    else
+        filas[#filas + 1] = {
+            boton("Dejar en la cola", function() Cola.anadir(self.settings, item.file) self:recargar() end),
+            boton("No sugerir más", function() Cola.descartar(self.settings, item.file) self:recargar() end),
+        }
+    end
+    local mover = {}
+    if i > 1 then mover[1] = boton("◀ Leer antes", function() self:mover(i, i - 1) end) end
+    if i < #self.cola then mover[#mover + 1] = boton("Leer después ▶", function() self:mover(i, i + 1) end) end
+    if mover[1] then table.insert(filas, 2, mover) end
+    filas[#filas + 1] = { boton("Poner otro libro aquí", function() self:elegirLibro(i) end) }
+    dialog = ButtonDialog:new{
+        title = item.elegido and ficha.titulo or ficha.titulo .. "\n(sugerencia)", title_align = "center",
+        buttons = filas,
+    }
+    UIManager:show(dialog)
+end
+
+-- Al mover uno, los que hay hasta ese sitio dejan de ser sugerencias.
+function Pantalla:mover(i, j)
+    local files = {}
+    for k, item in ipairs(self.cola) do
+        if item.elegido or k <= math.max(i, j) then files[k] = item.file end
+    end
+    files[i], files[j] = files[j], files[i]
+    for k, file in ipairs(files) do Cola.anadir(self.settings, file, k) end
+    self:recargar()
+end
+
+function Pantalla:elegirLibro(i)
+    UIManager:show(require("ui/widget/pathchooser"):new{
+        select_directory = false,
+        path = G_reader_settings:readSetting("home_dir"),
+        file_filter = function(name) return require("document/documentregistry"):hasProvider(name) end,
+        onConfirm = function(file)
+            Cola.anadir(self.settings, file, i)
+            self:recargar()
+        end,
+    })
+end
+
+function Pantalla:ordenar()
+    local items = {}
+    for _, file in ipairs(Cola.elegidos(self.settings)) do
+        local ficha = self.fichas[file] or Portadas.provisional(file)
+        items[#items + 1] = { text = ficha.titulo, file = file }
+    end
+    UIManager:show(require("ui/widget/sortwidget"):new{
+        title = "Ordenar la cola", item_table = items,
+        callback = function()
+            local cola = {}
+            for _, item in ipairs(items) do cola[#cola + 1] = item.file end
+            Cola.guardar(self.settings, cola)
+            self:recargar()
+        end,
+    })
+end
+
+-- Puesta al día y cierre ------------------------------------------------------
+
+function Pantalla:recargar()
+    if self.cerrada then return end
+    self:vaciar()
+    self:soltarPortadas()
+    self:consultar()
+    self:componer()
+    UIManager:setDirty(self, "ui")
+    self:pedirPortadas()
+end
+
+-- Los dibujos que dependen del Wi-Fi, la luz, el modo noche y la batería.
+function Pantalla:leerEstado()
+    local partes = {}
+    for i, atajo in ipairs(Atajos.leer(self.settings)) do
+        local _, dibujo = Atajos.aspecto(atajo)
+        partes[i] = dibujo or ""
+    end
+    if Device:hasBattery() then partes[#partes + 1] = select(2, self:bateria()) end
+    return table.concat(partes, "|")
+end
+
+-- KOReader avisa de cada cambio: solo se redibuja si cambia algún dibujo.
+function Pantalla:actualizarEstado()
+    if self.cerrada or self.estado == self:leerEstado() then return end
+    self:componer()
+    UIManager:setDirty(self, "ui", Geom:new{ x = 0, y = 0, w = self.ancho, h = self:px(100) })
+    UIManager:setDirty(self, "ui", Geom:new{ x = 0, y = self:px(1318), w = self.ancho, h = self.alto - self:px(1318) })
+end
+
+-- Al despertar solo pueden haber cambiado la fecha y la batería.
+function Pantalla:onDespertar()
+    if self.texto_fecha ~= Datos.fecha() then
+        self:recargar()
+    else
+        self:componer()
+        UIManager:setDirty(self, "ui")
+    end
+end
+
+function Pantalla:soltarPortadas()
+    for _, ficha in pairs(self.fichas) do
+        if ficha.bb then ficha.bb:free() end
+    end
+    self.fichas = {}
+end
+
+function Pantalla:onCloseWidget()
+    self.cerrada = true
+    self:vaciar()
+    self:soltarPortadas()
+    if self.plugin.pantalla == self then self.plugin.pantalla = nil end
+    UIManager:setDirty(nil, "ui")
+end
+
+return Pantalla

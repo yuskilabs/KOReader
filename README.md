@@ -59,3 +59,29 @@ En **Probar y ordenar los modelos de Gemini** ves cuánto tarda cada modelo con 
 ### Requisitos
 
 KOReader 2025.08 o posterior.
+
+## KOzy
+
+Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y se cierra al leer, sin nada trabajando de fondo. Pensada para un Kindle Voyage, en vertical.
+
+| Inicio | Biblioteca | Menú |
+|:---:|:---:|:---:|
+| ![Pantalla de inicio](imagenes/kozy-inicio.png) | ![Biblioteca](imagenes/kozy-biblioteca.png) | ![Menú](imagenes/kozy-menu.png) |
+
+### Qué hace
+
+- Enseña el libro que lees, lo que te queda y tus estadísticas de la semana.
+- Pone en cola los cuatro siguientes: los que elijas y, en los huecos, el siguiente de la saga y lo último añadido.
+- Abre una biblioteca con las carpetas en mosaico y el nombre debajo.
+- Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
+- Los iconos de Wi-Fi, luz, modo noche y batería muestran su estado.
+
+### Instalación
+
+1. Copia la carpeta `kozy.koplugin` en la carpeta `plugins` de KOReader.
+2. Desactiva cualquier otro plugin de pantalla de inicio.
+3. Reinicia KOReader.
+
+Después se actualiza solo: **Herramientas › KOzy › Buscar actualizaciones**.
+
+Los iconos son del [Solar Icon Set](https://www.figma.com/community/file/1166831539721848736) de 480 Design, con licencia CC BY 4.0.
