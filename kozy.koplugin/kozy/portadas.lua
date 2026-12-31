@@ -1,0 +1,195 @@
+--[[ Carátulas y título de los pocos libros que se ven.
+
+La primera vez se sacan del libro en un proceso aparte: la pantalla no espera,
+la memoria se devuelve entera al acabar y un libro dañado no cuelga KOReader.
+Se guardan ya reducidas y en gris, así que después solo hay que leerlas. ]]
+
+local Blitbuffer = require("ffi/blitbuffer")
+local DataStorage = require("datastorage")
+local DocSettings = require("docsettings")
+local UIManager = require("ui/uimanager")
+local ffi = require("ffi")
+local ffiUtil = require("ffi/util")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local md5 = require("ffi/sha2").md5
+local util = require("util")
+local zstd = require("ffi/zstd")
+
+local Portadas = {}
+
+local DIR = DataStorage:getDataDir() .. "/cache/kozy"
+local MAX_GUARDADAS = 1500 -- unos 10 MB
+local CAMPOS = { "titulo", "autor", "serie", "serie_num" }
+
+local function fecha(path)
+    return path and lfs.attributes(path, "modification") or 0
+end
+
+-- Cambia si cambia el libro, su portada o sus datos personalizados.
+local function clave(file, w, h)
+    return DIR .. "/" .. md5(table.concat({
+        file, fecha(file), fecha(DocSettings:findCustomCoverFile(file)),
+        fecha(DocSettings:findCustomMetadataFile(file)), w, h }, "|"))
+end
+
+local function escribir(path, datos, bb)
+    local out = assert(io.open(path .. ".tmp", "wb"))
+    for _, campo in ipairs(CAMPOS) do
+        out:write((tostring(datos[campo] or ""):gsub("[\r\n]+", " ")), "\n")
+    end
+    if bb then
+        local ptr, size = zstd.zstd_compress(ffi.cast("const void *", bb.data), bb.stride * bb.h)
+        out:write(bb.w, " ", bb.h, " ", tonumber(bb.stride), "\n", ffi.string(ptr, size))
+        ffi.C.free(ptr)
+    else
+        out:write("0 0 0\n")
+    end
+    out:close()
+    os.rename(path .. ".tmp", path)
+end
+
+-- Devuelve la ficha { titulo, autor, serie, serie_num, bb } o nil si aún no está.
+function Portadas.leer(file, w, h)
+    local input = io.open(clave(file, w, h), "rb")
+    if not input then return nil end
+    local ficha = {}
+    for _, campo in ipairs(CAMPOS) do
+        local valor = input:read("*l")
+        if valor and valor ~= "" then ficha[campo] = valor end
+    end
+    ficha.serie_num = tonumber(ficha.serie_num)
+    local ancho, alto, stride = (input:read("*l") or ""):match("^(%d+) (%d+) (%d+)$")
+    ancho, alto, stride = tonumber(ancho), tonumber(alto), tonumber(stride)
+    if ancho and ancho > 0 then
+        local blob = input:read("*a")
+        local ok, ptr, size = pcall(zstd.zstd_uncompress_ctx, ffi.cast("const void *", blob), #blob)
+        if ok and tonumber(size) == stride * alto then
+            ficha.bb = Blitbuffer.new(ancho, alto, Blitbuffer.TYPE_BB8, ptr, stride)
+            ficha.bb:setAllocated(1)
+        elseif ok then
+            ffi.C.free(ptr)
+        end
+    end
+    input:close()
+    return ficha
+end
+
+-- Lo que se puede decir de un libro antes de abrirlo.
+function Portadas.provisional(file)
+    return { titulo = file:match("([^/]+)%.[^.]+$") or file, provisional = true }
+end
+
+-- Dentro del proceso aparte.
+local function extraer(file, w, h)
+    local BookInfo = require("apps/filemanager/filemanagerbookinfo")
+    local RenderImage = require("ui/renderimage")
+    local destino = clave(file, w, h)
+    local datos = {}
+    local ok, props = pcall(BookInfo.getDocProps, { ui = {} }, file)
+    if ok and props then
+        datos.titulo = props.display_title
+        datos.autor = props.authors
+        datos.serie = props.series
+        datos.serie_num = props.series_index
+    end
+    datos.titulo = datos.titulo or Portadas.provisional(file).titulo
+    local bb
+    local bien, portada = pcall(BookInfo.getCoverImage, BookInfo, nil, file)
+    if bien and portada then
+        local pw, ph = portada:getWidth(), portada:getHeight()
+        -- Casi todas encajan en el hueco; las muy distintas conservan su forma.
+        local forma = (pw / ph) / (w / h)
+        if forma < 0.88 or forma > 1.14 then
+            local f = math.min(w / pw, h / ph)
+            w, h = math.floor(pw * f + 0.5), math.floor(ph * f + 0.5)
+        end
+        portada = RenderImage:scaleBlitBuffer(portada, w, h, true)
+        bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+        bb:blitFrom(portada, 0, 0, 0, 0, w, h)
+        portada:free()
+    end
+    escribir(destino, datos, bb)
+end
+
+local function podar(en_uso)
+    local viejas = {}
+    for name in lfs.dir(DIR) do
+        local path = DIR .. "/" .. name
+        if name:sub(1, 1) ~= "." and not en_uso[path] then
+            viejas[#viejas + 1] = { path, fecha(path) }
+        end
+    end
+    table.sort(viejas, function(a, b) return a[2] > b[2] end)
+    for i = MAX_GUARDADAS, #viejas do os.remove(viejas[i][1]) end
+end
+
+local trabajando = false
+
+--[[ Prepara las que faltan, una detrás de otra, y avisa con `lista(pedido)`.
+pedidos: { { file =, w =, h = }, ... }. `vigente()` dice si aún hacen falta. ]]
+function Portadas.preparar(pedidos, lista, vigente)
+    if #pedidos == 0 or not vigente() then return end
+    if trabajando then -- la tanda anterior está acabando
+        UIManager:scheduleIn(0.3, Portadas.preparar, pedidos, lista, vigente)
+        return
+    end
+    util.makePath(DIR)
+    local pendientes = {}
+    for _, p in ipairs(pedidos) do
+        if lfs.attributes(clave(p.file, p.w, p.h), "mode") then
+            lista(p) -- la dejó hecha la tanda anterior
+        else
+            pendientes[#pendientes + 1] = p
+        end
+    end
+    if #pendientes == 0 or not vigente() then return end
+    trabajando = true
+
+    local function lanzar()
+        local pid = ffiUtil.runInSubProcess(function()
+            pcall(function() -- sin tocar la caché de los libros que lees
+                require("document/credocument"):engineInit().initCache("", 1024 * 1024 * 32)
+            end)
+            for _, p in ipairs(pendientes) do extraer(p.file, p.w, p.h) end
+        end)
+        if not pid then
+            trabajando = false
+            return
+        end
+        local function mirar()
+            local acabado = ffiUtil.isSubProcessDone(pid)
+            while pendientes[1] and lfs.attributes(clave(pendientes[1].file, pendientes[1].w, pendientes[1].h), "mode") do
+                lista(table.remove(pendientes, 1))
+            end
+            if not vigente() then -- ya se está viendo otra cosa: se deja a medias
+                if acabado then
+                    trabajando = false
+                    return
+                end
+                ffiUtil.terminateSubProcess(pid)
+            end
+            if not acabado then
+                UIManager:scheduleIn(0.3, mirar)
+            elseif pendientes[1] then
+                -- Ese libro ha hecho caer el proceso: se apunta sin portada y se sigue.
+                local p = pendientes[1]
+                logger.warn("KOzy: no se ha podido sacar la portada de", p.file)
+                if pcall(escribir, clave(p.file, p.w, p.h), Portadas.provisional(p.file)) then
+                    lanzar()
+                else
+                    trabajando = false
+                end
+            else
+                trabajando = false
+                local en_uso = {}
+                for _, p in ipairs(pedidos) do en_uso[clave(p.file, p.w, p.h)] = true end
+                podar(en_uso)
+            end
+        end
+        UIManager:scheduleIn(0.3, mirar)
+    end
+    lanzar()
+end
+
+return Portadas

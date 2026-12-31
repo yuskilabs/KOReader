@@ -1,0 +1,237 @@
+--[[ KOzy: una pantalla de inicio que se dibuja al abrirla y se cierra al leer.
+
+No deja relojes, temporizadores ni consultas en marcha. Este archivo es lo único
+que se carga siempre; el resto se carga la primera vez que se ve la pantalla. ]]
+
+local DataStorage = require("datastorage")
+local Dispatcher = require("dispatcher")
+local LuaSettings = require("luasettings")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+
+local KOzy = WidgetContainer:extend{
+    is_doc_only = false,
+}
+
+-- Compartidos entre el explorador y el lector: se abren una vez por sesión.
+local settings
+
+function KOzy:init()
+    settings = settings or LuaSettings:open(DataStorage:getSettingsDir() .. "/kozy.lua")
+    self.settings = settings
+    Dispatcher:registerAction("kozy", {
+        category = "none", event = "MostrarKOzy", title = "KOzy: pantalla de inicio", general = true,
+    })
+    for accion, evento in pairs{ kozy_buscar = "KOzyBuscar", kozy_salir = "KOzySalir", kozy_mas = "KOzyMas" } do
+        Dispatcher:registerAction(accion, {
+            category = "none", event = evento, title = "KOzy: " .. evento:sub(5):lower(), filemanager = true,
+        })
+    end
+    if self.ui.document then return end -- dentro de un libro no hay nada más que hacer
+
+    self.ui.menu:registerToMainMenu(self)
+    self:addFileButton()
+
+    if self:isHome() and not self.ui.selected_files then
+        -- El explorador queda debajo, ya en la carpeta principal, para que
+        -- «Biblioteca» se abra al momento y no cargue dos carpetas.
+        local home = G_reader_settings:readSetting("home_dir")
+        if home and require("libs/libkoreader-lfs").attributes(home, "mode") == "directory" then
+            self.ui.root_path = home
+            self.ui.focused_file = nil
+        end
+        local fm = self.ui
+        fm.onHome = function() return self:onMostrarKOzy() end
+        self.pendiente = true
+    end
+end
+
+-- KOReader acaba de poner el explorador y aún no lo ha dibujado: la pantalla
+-- se coloca encima y así no llega a verse.
+function KOzy:onShow()
+    if self.pendiente then
+        self.pendiente = nil
+        self:show()
+    end
+end
+
+function KOzy:isHome()
+    return self.settings:nilOrTrue("al_iniciar")
+end
+
+function KOzy:show()
+    if self.pantalla or not require("apps/filemanager/filemanager").instance then return end
+    local Screen = require("device").screen
+    if Screen:getWidth() > Screen:getHeight() then return end -- pensada para vertical
+    local Pantalla = require("kozy.pantalla")
+    self.pantalla = Pantalla:new{ plugin = self, ui = self.ui, settings = self.settings }
+    UIManager:show(self.pantalla, "flashui")
+end
+
+function KOzy:hide()
+    if self.pantalla then
+        local pantalla = self.pantalla
+        self.pantalla = nil
+        UIManager:close(pantalla)
+    end
+    if self.biblioteca then UIManager:close(self.biblioteca) end
+end
+
+-- El mismo gesto sirve para ir y volver: desde la pantalla abre la biblioteca.
+function KOzy:onMostrarKOzy()
+    if self.ui.document then
+        self.ui:handleEvent(require("ui/event"):new("Home"))
+    elseif self.pantalla then
+        self:showLibrary()
+    else
+        self:show()
+    end
+    return true
+end
+
+function KOzy:showLibrary()
+    if self.biblioteca then return end
+    local Biblioteca = require("kozy.biblioteca")
+    local home = G_reader_settings:readSetting("home_dir") or self.ui.file_chooser.path
+    local biblioteca = Biblioteca:new{ plugin = self, ui = self.ui, raiz = home }
+    UIManager:show(biblioteca, "ui")
+    self:hide()
+    self.biblioteca = biblioteca
+    -- El menú de un libro avisa al explorador de sus cambios: que lleguen también aquí.
+    local chooser = self.ui.file_chooser
+    if not chooser.kozy then
+        chooser.kozy = true
+        local refrescar = chooser.refreshPath
+        chooser.refreshPath = function(...)
+            refrescar(...)
+            if self.biblioteca then self.biblioteca:recargar() end
+        end
+    end
+end
+
+function KOzy:showHome()
+    local biblioteca = self.biblioteca
+    self:show()
+    if biblioteca then UIManager:close(biblioteca) end
+end
+
+function KOzy:onKOzyBuscar() require("kozy.atajos").buscar(self) return true end
+function KOzy:onKOzySalir() require("kozy.atajos").salir(self) return true end
+function KOzy:onKOzyMas() require("kozy.atajos").mas(self) return true end
+
+function KOzy:openBook(file)
+    -- Se cierra sola con onShowingReader, para que la biblioteca no se asome.
+    require("apps/filemanager/filemanagerutil").openFile(self.ui, file)
+end
+
+-- Si algo abre un libro o cambia de carpeta, la pantalla se aparta.
+function KOzy:onShowingReader() self:hide() end
+function KOzy:onCloseWidget() self:hide() end
+function KOzy:onPathChanged() self:hide() end
+function KOzy:onSetDimensions() self:hide() end
+
+function KOzy:onResume()
+    if self.pantalla then self.pantalla:onDespertar() end
+end
+
+-- Los iconos siguen al Wi-Fi, la luz, el modo noche y el cargador.
+function KOzy:actualizarEstado()
+    if self.pantalla then
+        UIManager:nextTick(function()
+            if self.pantalla then self.pantalla:actualizarEstado() end
+        end)
+    end
+end
+KOzy.onNetworkConnecting = KOzy.actualizarEstado
+KOzy.onNetworkConnected = KOzy.actualizarEstado
+KOzy.onNetworkDisconnected = KOzy.actualizarEstado
+KOzy.onFrontlightStateChanged = KOzy.actualizarEstado
+KOzy.onToggleNightMode = KOzy.actualizarEstado
+KOzy.onSetNightMode = KOzy.actualizarEstado
+KOzy.onCharging = KOzy.actualizarEstado
+KOzy.onNotCharging = KOzy.actualizarEstado
+
+function KOzy:onBookMetadataChanged()
+    if self.pantalla then self.pantalla:recargar() end
+end
+
+-- Botón al mantener pulsado un libro en la biblioteca.
+function KOzy:addFileButton()
+    self.ui:addFileDialogButtons("kozy", function(file, is_file)
+        if not is_file or not require("document/documentregistry"):hasProvider(file) then return end
+        local Cola = require("kozy.cola")
+        local queued = Cola.posicion(self.settings, file)
+        return {{
+            text = queued and "Quitar de la cola de KOzy" or "Añadir a la cola de KOzy",
+            callback = function()
+                local dialog = UIManager:getTopmostVisibleWidget()
+                if dialog then UIManager:close(dialog) end
+                if queued then
+                    Cola.quitar(self.settings, file)
+                else
+                    Cola.anadir(self.settings, file)
+                end
+                require("ui/widget/notification"):notify(
+                    queued and "Quitado de la cola" or "Añadido a la cola",
+                    require("ui/widget/notification").SOURCE_ALWAYS_SHOW)
+            end,
+        }}
+    end)
+end
+
+function KOzy:addToMainMenu(menu_items)
+    menu_items.kozy = {
+        text = "KOzy (pantalla de inicio)",
+        sorting_hint = "tools",
+        sub_item_table_func = function()
+            local Atajos = require("kozy.atajos")
+            local items = {
+                {
+                    text = "Abrir KOzy",
+                    callback = function() UIManager:nextTick(function() self:show() end) end,
+                },
+                {
+                    text = "Usar como pantalla de inicio",
+                    help_text = "Aparece al abrir KOReader y al cerrar un libro. El cambio se nota la próxima vez que se abra la biblioteca.",
+                    checked_func = function() return self:isHome() end,
+                    callback = function()
+                        self.settings:saveSetting("al_iniciar", not self:isHome())
+                        self.settings:flush()
+                    end,
+                },
+                {
+                    text = "Completar la cola sola",
+                    help_text = "Rellena los huecos con el siguiente de la saga y los últimos libros añadidos sin empezar.",
+                    checked_func = function() return self.settings:nilOrTrue("completar") end,
+                    callback = function()
+                        self.settings:saveSetting("completar", not self.settings:nilOrTrue("completar"))
+                        self.settings:flush()
+                        if self.pantalla then self.pantalla:recargar() end
+                    end,
+                },
+                {
+                    text = "Volver a sugerir los libros descartados",
+                    enabled_func = function() return next(self.settings:readSetting("descartados") or {}) ~= nil end,
+                    callback = function()
+                        self.settings:delSetting("descartados")
+                        self.settings:flush()
+                        if self.pantalla then self.pantalla:recargar() end
+                    end,
+                    separator = true,
+                },
+            }
+            for i = 1, Atajos.total do
+                items[#items + 1] = Atajos.menu(self, i)
+            end
+            items[#items].separator = true
+            items[#items + 1] = {
+                text = "Buscar actualizaciones",
+                keep_menu_open = true,
+                callback = function() require("kozy.actualizador").check() end,
+            }
+            return items
+        end,
+    }
+end
+
+return KOzy

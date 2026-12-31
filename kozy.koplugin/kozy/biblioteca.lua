@@ -1,0 +1,280 @@
+--[[ La biblioteca: carpetas y libros con su nombre debajo, página a página.
+
+Solo se leen la carpeta en la que estás y las portadas de la página que ves. ]]
+
+local DocumentRegistry = require("document/documentregistry")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local UIManager = require("ui/uimanager")
+local ffiUtil = require("ffi/util")
+local lfs = require("libs/libkoreader-lfs")
+
+local Lienzo = require("kozy.lienzo")
+local Portadas = require("kozy.portadas")
+
+local COLUMNAS, FILAS = 4, 3
+
+local Biblioteca = Lienzo:extend{
+    name = "kozy_biblioteca",
+    covers_fullscreen = true,
+}
+
+function Biblioteca:init()
+    self:preparar()
+    self.ges_events.Deslizar = { GestureRange:new{ ges = "swipe", range = self.dimen } }
+    self:reenviar()
+    self.fichas = {}
+    self.raiz = ffiUtil.realpath(self.raiz)
+    self:entrar(self.ruta or self.raiz)
+end
+
+local function visible(name)
+    return name:sub(1, 1) ~= "." and not name:match("%.sdr$")
+end
+
+local function ordenar(lista)
+    table.sort(lista, function(a, b) return ffiUtil.strcoll(a.nombre, b.nombre) end)
+    return lista
+end
+
+local function listar(ruta)
+    local carpetas, libros = {}, {}
+    local ok, iter, obj = pcall(lfs.dir, ruta)
+    if ok then
+        for name in iter, obj do
+            if visible(name) then
+                local path = ruta .. "/" .. name
+                local modo = lfs.attributes(path, "mode")
+                if modo == "directory" then
+                    carpetas[#carpetas + 1] = { path = path, nombre = name, carpeta = true }
+                elseif modo == "file" and DocumentRegistry:hasProvider(name) then
+                    libros[#libros + 1] = { path = path, nombre = name }
+                end
+            end
+        end
+    end
+    return ordenar(carpetas), ordenar(libros)
+end
+
+-- Los cuatro primeros libros de una carpeta, entrando en las sagas si hace falta.
+local function asomarse(carpeta)
+    if carpeta.muestra then return end
+    local carpetas, libros = listar(carpeta.path)
+    carpeta.muestra = {}
+    local function tomar(lista)
+        for _, libro in ipairs(lista) do
+            if #carpeta.muestra >= 4 then return end
+            carpeta.muestra[#carpeta.muestra + 1] = libro.path
+        end
+    end
+    tomar(libros)
+    for _, sub in ipairs(carpetas) do
+        if #carpeta.muestra >= 4 then break end
+        local _, dentro = listar(sub.path)
+        tomar(dentro)
+    end
+end
+
+function Biblioteca:entrar(ruta, desde)
+    self.ruta = ruta
+    local carpetas, libros = listar(ruta)
+    self.items = carpetas
+    for _, libro in ipairs(libros) do self.items[#self.items + 1] = libro end
+    self.pagina = 1
+    for i, item in ipairs(self.items) do -- al subir, vuelve a la página donde estabas
+        if item.path == desde then self.pagina = math.ceil(i / (COLUMNAS * FILAS)) end
+    end
+    self:mostrar()
+end
+
+function Biblioteca:mostrar()
+    self:vaciar()
+    self:soltarPortadas()
+    self:componer()
+    UIManager:setDirty(self, "ui")
+    self:pedir()
+end
+
+function Biblioteca:ficha(file, w, h)
+    local id = file .. "|" .. w
+    local ficha = self.fichas[id]
+    if not ficha then
+        ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
+        ficha.file, ficha.w, ficha.h = file, w, h
+        self.fichas[id] = ficha
+        self.orden[#self.orden + 1] = ficha
+    end
+    return ficha
+end
+
+function Biblioteca:componer()
+    local m = self:px(56)
+    local y = self:px(30)
+    local en_raiz = self.ruta == self.raiz
+    local lado = self:px(56)
+    -- Los mandos, a la izquierda y abajo: arriba a la derecha falla el táctil del Voyage.
+    self:poner(self:icono("casa", lado), m, y)
+    self:zona(0, 0, m + lado + self:px(20), self:px(110), function() self.plugin:showHome() end)
+    local x = m + lado + self:px(36)
+    if not en_raiz then
+        self:poner(self:icono("atras", lado), x, y)
+        self:zona(x - self:px(16), 0, lado + self:px(32), self:px(110), function() self:subir() end)
+        x = x + lado + self:px(28)
+    end
+    local nombre = en_raiz and "Biblioteca" or self.ruta:match("([^/]+)$")
+    local titulo = self:texto{ nombre, letra = "tfont", n = 42, negrita = true, w = self.ancho - m - x }
+    self:poner(titulo, x, y + (lado - titulo:getSize().h) / 2)
+
+    local w, h = self:px(219), self:px(322)
+    local hueco = (self.ancho - 2 * m - COLUMNAS * w) / (COLUMNAS - 1)
+    local por_pagina = COLUMNAS * FILAS
+    self.paginas = math.max(1, math.ceil(#self.items / por_pagina))
+    for i = 1, por_pagina do
+        local item = self.items[(self.pagina - 1) * por_pagina + i]
+        if not item then break end
+        local cx = math.floor(m + ((i - 1) % COLUMNAS) * (w + hueco))
+        local cy = self:px(116) + math.floor((i - 1) / COLUMNAS) * self:px(412)
+        if item.carpeta then
+            self:carpeta(item, cx, cy, w, h)
+        else
+            self:libro(item, cx, cy, w, h)
+        end
+    end
+    if #self.items == 0 then
+        self:poner(self:texto{ "Esta carpeta está vacía.", n = 32, color = self.GRIS }, m, self:px(160))
+    end
+    self:pie(self:px(1362))
+end
+
+function Biblioteca:nombre(texto, x, y, w, negrita, h)
+    self:poner(self:parrafo{ texto, n = 24, negrita = negrita, w = w, h = self:px(h), centro = true, linea = 0.05 }, x, y)
+end
+
+function Biblioteca:libro(item, x, y, w, h)
+    local ficha = self:ficha(item.path, w, h)
+    self:portada(ficha, x, y, w, h, 24)
+    self:nombre(ficha.titulo, x, y + h + self:px(6), w, false, 66)
+    self:zona(x, y, w, h + self:px(72),
+        function() self.plugin:openBook(item.path) end,
+        function() self.ui.file_chooser:showFileDialog({ path = item.path, is_file = true, text = item.nombre }) end)
+end
+
+-- Una portada, dos en diagonal, tres o cuatro en cuadrícula.
+function Biblioteca:carpeta(item, x, y, w, h)
+    asomarse(item)
+    self:caja(x, y, w, h, self.FONDO)
+    self:caja(x, y, w, h, self.GRIS, true)
+    local n = #item.muestra
+    local borde, hueco = self:px(12), self:px(9)
+    local iw, ih = w - 2 * borde, h - 2 * borde
+    local pw, ph = math.floor((iw - hueco) / 2), math.floor((ih - hueco) / 2)
+    local sitios
+    if n == 0 then
+        local lado = self:px(72)
+        self:poner(self:icono("carpeta", lado), x + (w - lado) / 2, y + (h - lado) / 2)
+    elseif n == 1 then
+        pw, ph, sitios = iw, ih, { { 0, 0 } }
+    elseif n == 2 then
+        pw, ph = math.floor(iw * 0.64), math.floor(ih * 0.64)
+        sitios = { { 0, 0 }, { iw - pw, ih - ph } }
+    else
+        sitios = { { 0, 0 }, { pw + hueco, 0 }, { 0, ph + hueco }, { pw + hueco, ph + hueco } }
+        if n == 3 then sitios[3] = { math.floor((iw - pw) / 2), ph + hueco } end
+    end
+    for i, file in ipairs(item.muestra) do
+        local sx, sy = x + borde + sitios[i][1], y + borde + sitios[i][2]
+        self:portada(self:ficha(file, pw, ph), sx, sy, pw, ph, n <= 2 and 20 or nil)
+    end
+    self:nombre(item.nombre, x, y + h + self:px(6), w, true, 66)
+    self:zona(x, y, w, h + self:px(72),
+        function() self:entrar(item.path) end,
+        function() self.ui.file_chooser:showFileDialog({ path = item.path, text = item.nombre .. "/" }) end)
+end
+
+function Biblioteca:pie(y)
+    if self.paginas < 2 then return end
+    local lado = self:px(48)
+    local texto = self:texto{ self.pagina .. " de " .. self.paginas, n = 28 }
+    local tam = texto:getSize()
+    local cx = self.ancho / 2
+    self:poner(texto, cx - tam.w / 2, y + (lado - tam.h) / 2)
+    if self.pagina > 1 then
+        self:poner(self:icono("anterior", lado), cx - self:px(190), y)
+        self:zona(0, y - self:px(16), cx - self:px(60), self.alto, function() self:pasar(-1) end)
+    end
+    if self.pagina < self.paginas then
+        self:poner(self:icono("siguiente", lado), cx + self:px(142), y)
+        self:zona(cx + self:px(60), y - self:px(16), cx, self.alto, function() self:pasar(1) end)
+    end
+end
+
+function Biblioteca:pasar(d)
+    local p = self.pagina + d
+    if p < 1 or p > self.paginas then return end
+    self.pagina = p
+    self:mostrar()
+end
+
+function Biblioteca:subir()
+    self:entrar(self.ruta:match("^(.*)/[^/]+$"), self.ruta)
+end
+
+function Biblioteca:onDeslizar(_, ges)
+    -- Los bordes quedan para tus gestos (brillo, menú…).
+    if ges.pos.y < self.alto / 8 then return false end
+    if ges.direction == "west" then self:pasar(1) return true end
+    if ges.direction == "east" then self:pasar(-1) return true end
+    return false
+end
+
+function Biblioteca:pedir()
+    local pedidos, fichas = {}, self.fichas
+    for _, ficha in ipairs(self.orden) do
+        if ficha.provisional then pedidos[#pedidos + 1] = { file = ficha.file, w = ficha.w, h = ficha.h } end
+    end
+    if #pedidos == 0 then return end
+    -- Llegan de una en una, pero la pantalla se repasa como mucho una vez por segundo.
+    local function repasar()
+        self.repaso = nil
+        if self.cerrada or self.fichas ~= fichas then return end
+        self:vaciar()
+        self:componer()
+        UIManager:setDirty(self, "ui")
+    end
+    Portadas.preparar(pedidos, function(p)
+        if self.cerrada or self.fichas ~= fichas then return end
+        fichas[p.file .. "|" .. p.w] = nil
+        if not self.repaso then
+            self.repaso = repasar
+            UIManager:scheduleIn(1, repasar)
+        end
+    end, function() return not self.cerrada and self.fichas == fichas end)
+end
+
+-- Tras borrar, mover o cambiar algo con el menú de un libro.
+function Biblioteca:recargar()
+    local pagina = self.pagina
+    if lfs.attributes(self.ruta, "mode") ~= "directory" then self.ruta = self.raiz end
+    self:entrar(self.ruta)
+    if pagina > 1 and pagina <= self.paginas then
+        self.pagina = pagina
+        self:mostrar()
+    end
+end
+
+function Biblioteca:soltarPortadas()
+    for _, ficha in pairs(self.fichas) do
+        if ficha.bb then ficha.bb:free() end
+    end
+    self.fichas, self.orden = {}, {}
+end
+
+function Biblioteca:onCloseWidget()
+    self.cerrada = true
+    self:vaciar()
+    self:soltarPortadas()
+    if self.plugin.biblioteca == self then self.plugin.biblioteca = nil end
+    UIManager:setDirty(nil, "ui")
+end
+
+return Biblioteca
