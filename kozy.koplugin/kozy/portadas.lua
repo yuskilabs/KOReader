@@ -16,6 +16,8 @@ local md5 = require("ffi/sha2").md5
 local util = require("util")
 local zstd = require("ffi/zstd")
 
+local Sagas = require("kozy.sagas")
+
 local Portadas = {}
 
 local DIR = DataStorage:getDataDir() .. "/cache/kozy"
@@ -190,6 +192,26 @@ function Portadas.preparar(pedidos, lista, vigente)
         UIManager:scheduleIn(0.3, mirar)
     end
     lanzar()
+end
+
+-- Mira dentro de esos libros para saber su saga y llama a `hecho()` al acabar.
+-- De paso deja hechas sus portadas, del tamaño que usan la cola y la biblioteca.
+function Portadas.aprender(files, w, h, vigente, hecho)
+    local pedidos, quedan = {}, #files
+    for i, file in ipairs(files) do pedidos[i] = { file = file, w = w, h = h } end
+    if quedan == 0 then return hecho() end
+    Portadas.preparar(pedidos, function(p)
+        local ficha = Portadas.leer(p.file, w, h)
+        if ficha then
+            Sagas.apuntar(p.file, ficha.serie, ficha.serie_num)
+            if ficha.bb then ficha.bb:free() end
+        end
+        quedan = quedan - 1
+        if quedan == 0 then
+            Sagas.guardar()
+            if vigente() then hecho() end
+        end
+    end, vigente)
 end
 
 return Portadas

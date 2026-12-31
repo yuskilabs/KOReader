@@ -3,6 +3,7 @@
 Todo sale de lo que KOReader ya guarda. Las bases de datos se abren en modo
 lectura, se consultan y se cierran en el momento. ]]
 
+local BookList = require("ui/widget/booklist")
 local DataStorage = require("datastorage")
 local DocSettings = require("docsettings")
 local ReadHistory = require("readhistory")
@@ -25,7 +26,21 @@ local function abrir(file)
     }
 end
 
--- El último abierto; si ya está terminado, el último que quedó a medias.
+-- KOReader no siempre marca como terminado un libro que has leído entero.
+function Datos.terminado(estado, avance)
+    return estado == "complete" or (avance or 0) >= 1
+end
+
+-- "nuevo", "medias" o "terminado".
+function Datos.lectura(file)
+    local info = BookList.getBookInfo(file)
+    if not info.been_opened then return "nuevo" end
+    if Datos.terminado(info.status, info.percent_finished) then return "terminado" end
+    return (info.percent_finished or 0) > 0 and "medias" or "nuevo", info.percent_finished
+end
+
+-- El último abierto, aunque lo acabes de terminar: entonces se propone el siguiente.
+-- Los que has dejado en espera se saltan.
 function Datos.actual()
     ReadHistory:_read()
     local primero
@@ -35,7 +50,7 @@ function Datos.actual()
         if lfs.attributes(item.file, "mode") == "file" then
             mirados = mirados + 1
             local libro = abrir(item.file)
-            if libro.estado == "reading" then return libro end
+            if libro.estado ~= "abandoned" then return libro end
             primero = primero or libro
         end
     end
@@ -103,6 +118,18 @@ end
 local DIAS = { "domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado" }
 local MESES = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
     "septiembre", "octubre", "noviembre", "diciembre" }
+-- Cuándo se acaba el libro si sigues leyendo lo mismo que en los últimos 7 días.
+function Datos.fin(segundos, semana)
+    if segundos <= 0 or semana < 600 then return nil end -- con menos de 10 min no hay ritmo
+    local dias = math.floor(segundos / (semana / 7))
+    if dias == 0 then return "A este ritmo lo acabas hoy" end
+    if dias == 1 then return "A este ritmo lo acabas mañana" end
+    if dias > 180 then return nil end
+    local hoy = os.date("*t")
+    local t = os.date("*t", os.time{ year = hoy.year, month = hoy.month, day = hoy.day + dias, hour = 12 })
+    return "A este ritmo lo acabas el " .. t.day .. " de " .. MESES[t.month]
+end
+
 local LETRAS = { "D", "L", "M", "X", "J", "V", "S" }
 
 function Datos.fecha()

@@ -165,10 +165,54 @@ KOzy.onSetNightMode = KOzy.actualizarEstado
 KOzy.onCharging = KOzy.actualizarEstado
 KOzy.onNotCharging = KOzy.actualizarEstado
 
--- Botón al mantener pulsado un libro en la biblioteca.
+function KOzy:avisar(texto)
+    local Notification = require("ui/widget/notification")
+    Notification:notify(texto, Notification.SOURCE_ALWAYS_SHOW)
+end
+
+-- Ordena los libros por saga; si de alguno no se sabe, antes mira dentro.
+function KOzy:ordenarLote(libros, vigente, hecho)
+    local Sagas = require("kozy.sagas")
+    local files = Sagas.desconocidos(libros)
+    local Screen = require("device").screen
+    local u = math.min(Screen:getWidth() / 1072, Screen:getHeight() / 1448)
+    if #files > 0 then self:avisar("Mirando el orden de los libros…") end
+    require("kozy.portadas").aprender(files, math.floor(219 * u + 0.5), math.floor(322 * u + 0.5), vigente, function()
+        Sagas.ordenar(libros)
+        hecho()
+    end)
+end
+
+function KOzy:anadirLote(files)
+    local n = require("kozy.cola").anadirVarios(self.settings, files)
+    self:avisar(n == 0 and "Ya estaban en la cola" or n == 1 and "1 libro añadido a la cola" or n .. " libros añadidos a la cola")
+end
+
+-- Botón al mantener pulsada una carpeta: sus libros, a la cola.
+function KOzy:folderButton(dir)
+    local Cola = require("kozy.cola")
+    local libros = Cola.pendientes(self.settings, require("kozy.sagas").libros((dir:gsub("/+$", ""))))
+    if #libros == 0 then return end
+    return {{
+        text = #libros == 1 and "Añadir su libro a la cola de KOzy" or "Añadir sus " .. #libros .. " libros a la cola de KOzy",
+        callback = function()
+            local dialog = UIManager:getTopmostVisibleWidget()
+            if dialog then UIManager:close(dialog) end
+            self:ordenarLote(libros, function() return true end, function()
+                local files = {}
+                for i, libro in ipairs(libros) do files[i] = libro.path end
+                self:anadirLote(files)
+                if self.pantalla then self.pantalla:recargar() end
+            end)
+        end,
+    }}
+end
+
+-- Botón al mantener pulsado un libro o una carpeta en la biblioteca.
 function KOzy:addFileButton()
     self.ui:addFileDialogButtons("kozy", function(file, is_file)
-        if not is_file or not require("document/documentregistry"):hasProvider(file) then return end
+        if not is_file then return self:folderButton(file) end
+        if not require("document/documentregistry"):hasProvider(file) then return end
         local Cola = require("kozy.cola")
         local queued = Cola.posicion(self.settings, file)
         return {{
@@ -181,9 +225,7 @@ function KOzy:addFileButton()
                 else
                     Cola.anadir(self.settings, file)
                 end
-                require("ui/widget/notification"):notify(
-                    queued and "Quitado de la cola" or "Añadido a la cola",
-                    require("ui/widget/notification").SOURCE_ALWAYS_SHOW)
+                self:avisar(queued and "Quitado de la cola" or "Añadido a la cola")
             end,
         }}
     end)

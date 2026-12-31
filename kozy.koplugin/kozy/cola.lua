@@ -1,13 +1,17 @@
 --[[ Los libros en cola: los que eliges tú y, si quedan huecos, sugerencias. ]]
 
-local DataStorage = require("datastorage")
 local DocSettings = require("docsettings")
 local DocumentRegistry = require("document/documentregistry")
-local SQ3 = require("lua-ljsqlite3/init")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
-local Cola = { huecos = 4 }
+local Datos = require("kozy.datos")
+local Sagas = require("kozy.sagas")
+
+local Cola = {
+    huecos = 4,
+    tanda = 50, -- los que se añaden de una vez, como mucho
+}
 
 local MAX_ARCHIVOS = 5000 -- tope al recorrer la biblioteca
 local recientes -- los últimos añadidos sin empezar; se buscan una vez por sesión
@@ -52,6 +56,31 @@ function Cola.anadir(settings, file, i)
     guardar(settings, cola)
 end
 
+-- Al final y en ese orden; los que ya estaban se quedan donde están.
+function Cola.anadirVarios(settings, files)
+    local cola, n = leer(settings), 0
+    for _, file in ipairs(files) do
+        if not util.arrayContains(cola, file) then
+            cola[#cola + 1] = file
+            n = n + 1
+        end
+    end
+    if n > 0 then guardar(settings, cola) end
+    return n
+end
+
+-- De una lista de libros, los que tiene sentido poner en cola: ni terminados ni puestos ya.
+function Cola.pendientes(settings, libros)
+    local cola, salida = leer(settings), {}
+    for _, libro in ipairs(libros) do
+        if #salida >= Cola.tanda then break end
+        if not util.arrayContains(cola, libro.path) and Datos.lectura(libro.path) ~= "terminado" then
+            salida[#salida + 1] = libro
+        end
+    end
+    return salida
+end
+
 function Cola.descartar(settings, file)
     local fuera = settings:readSetting("descartados") or {}
     fuera[file] = true
@@ -59,33 +88,8 @@ function Cola.descartar(settings, file)
     settings:flush()
 end
 
--- Siguientes de la saga, según el índice que KOReader ya tiene de la biblioteca.
-local function siguientes(libro)
-    local salida = {}
-    local path = DataStorage:getSettingsDir() .. "/bookinfo_cache.sqlite3"
-    if not libro or not libro.serie or not libro.serie_num or lfs.attributes(path, "mode") ~= "file" then
-        return salida
-    end
-    local ok, db = pcall(SQ3.open, path, "ro")
-    if not ok then return salida end
-    pcall(function()
-        db:set_busy_timeout(300)
-        local stmt = db:prepare([[SELECT directory, filename FROM bookinfo
-            WHERE series = ? AND series_index > ? ORDER BY series_index LIMIT 12;]])
-        stmt:bind(libro.serie, libro.serie_num)
-        local row = stmt:step()
-        while row do
-            salida[#salida + 1] = row[1] .. row[2]
-            row = stmt:step()
-        end
-        stmt:close()
-    end)
-    db:close()
-    return salida
-end
-
-local function buscarRecientes()
-    local home = G_reader_settings:readSetting("home_dir")
+-- Todos los libros de una carpeta y las que tiene dentro, del último añadido al primero.
+function Cola.ultimos(dir)
     local todos, vistos = {}, 0
     local function recorrer(dir)
         local ok, iter, obj = pcall(lfs.dir, dir)
@@ -106,8 +110,13 @@ local function buscarRecientes()
             end
         end
     end
-    if home then recorrer(home:gsub("/+$", "")) end
+    if dir then recorrer((dir:gsub("/+$", ""))) end
     table.sort(todos, function(a, b) return a[2] > b[2] end)
+    return todos
+end
+
+local function buscarRecientes()
+    local todos = Cola.ultimos(G_reader_settings:readSetting("home_dir"))
     local salida = {}
     for _, item in ipairs(todos) do
         if #salida >= 16 then break end
@@ -137,18 +146,24 @@ function Cola.montar(settings, actual)
     end
     if #salida < Cola.huecos and settings:nilOrTrue("completar") then
         local descartados = settings:readSetting("descartados") or {}
-        local function completar(lista, maximo)
+        -- `empezados`: valen también los que dejaste a medias.
+        local function completar(lista, maximo, empezados)
             for _, file in ipairs(lista) do
                 if #salida >= Cola.huecos or maximo == 0 then return end
                 if not puestos[file] and not descartados[file] and lfs.attributes(file, "mode") == "file"
-                        and not DocSettings:hasSidecarFile(file) then
+                        and (not DocSettings:hasSidecarFile(file) or empezados and Datos.lectura(file) ~= "terminado") then
                     puestos[file] = true
                     salida[#salida + 1] = { file = file }
                     maximo = maximo and maximo - 1
                 end
             end
         end
-        completar(siguientes(actual), 2)
+        if actual and actual.serie and actual.serie_num then
+            -- Al terminar un libro, el que sigue en su saga es la primera sugerencia.
+            local dir = actual.file:match("^(.*)/")
+            local siguientes = Sagas.siguientes(actual.serie, actual.serie_num, dir)
+            completar(siguientes, 2, actual.terminado)
+        end
         if #salida < Cola.huecos then
             recientes = recientes or buscarRecientes()
             completar(recientes)
