@@ -2,6 +2,7 @@
 
 Solo se leen la carpeta en la que estás y las portadas de la página que ves. ]]
 
+local BookList = require("ui/widget/booklist")
 local DocumentRegistry = require("document/documentregistry")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
@@ -153,10 +154,26 @@ end
 function Biblioteca:libro(item, x, y, w, h)
     local ficha = self:ficha(item.path, w, h)
     self:portada(ficha, x, y, w, h, 24)
+    self:lectura(item.path, x, y, w, h)
     self:nombre(ficha.titulo, x, y + h + self:px(6), w, false, 66)
     self:zona(x, y, w, h + self:px(72),
         function() self.plugin:openBook(item.path) end,
         function() self.ui.file_chooser:showFileDialog({ path = item.path, is_file = true, text = item.nombre }) end)
+end
+
+-- Sobre la portada: una marca si está terminado, una barra si está empezado.
+function Biblioteca:lectura(file, x, y, w, h)
+    local info = BookList.getBookInfo(file)
+    if not info.been_opened then return end
+    if info.status == "complete" then
+        local lado = self:px(52)
+        self:poner(self:icono("hecho", lado), x + w - lado - self:px(8), y + h - lado - self:px(8))
+    elseif info.percent_finished then
+        local grueso, margen = self:px(14), self:px(2)
+        self:recuadro(x, y + h - grueso, w, grueso, self.BLANCO)
+        self:recuadro(x + margen, y + h - grueso + margen, math.max(margen, (w - 2 * margen) * math.min(info.percent_finished, 1)),
+            grueso - 2 * margen, self.NEGRO)
+    end
 end
 
 -- Una portada, dos en diagonal, tres o cuatro en cuadrícula.
