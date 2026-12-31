@@ -72,7 +72,7 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 
 - Enseña el libro que lees, lo que te queda y tus estadísticas de la semana.
 - Pone en cola los cuatro siguientes: los que elijas y, en los huecos, el siguiente de la saga y lo último añadido.
-- Abre una biblioteca con las carpetas en mosaico y el nombre debajo.
+- Abre una biblioteca con las carpetas en mosaico y el nombre debajo. Los libros terminados llevan una marca y los empezados, una barra de avance.
 - Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
 - Los iconos de Wi-Fi, luz, modo noche y batería muestran su estado.
 
