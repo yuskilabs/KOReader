@@ -105,8 +105,9 @@ function Lienzo:caja(x, y, w, h, color, borde)
 end
 
 -- Recuadro que se dibuja en su orden, para portadas que se tapan unas a otras.
-function Lienzo:recuadro(x, y, w, h, fondo)
-    local grosor, color = math.max(1, self:px(2)), self.GRIS
+function Lienzo:recuadro(x, y, w, h, fondo, color)
+    local grosor = math.max(1, self:px(2))
+    color = color or self.GRIS
     self:poner({
         getSize = function() return { w = w, h = h } end,
         paintTo = function(_, bb, px, py)

@@ -4,7 +4,9 @@
 - Al terminar un libro, el inicio te propone el primero de la cola con un botón para empezarlo.
 - La biblioteca se ordena por nombre, por saga y número, o por lo último añadido (icono de abajo a la izquierda).
 - El inicio calcula cuándo acabarás el libro si lees al ritmo de los últimos 7 días.
-- La cola encuentra el siguiente de la saga en más casos.
+- Al terminar un libro, el siguiente de su saga pasa al primer puesto de la cola, si no has elegido tú otro.
+- Puedes añadir a la cola varios libros a la vez, o una carpeta entera en el orden de la saga.
+- La biblioteca puede enseñar solo los libros sin empezar, a medias o terminados.
 
 ## 1.1.0
 - En la biblioteca, los libros terminados llevan una marca y los empezados, una barra con lo que llevas leído.

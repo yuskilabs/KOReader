@@ -2,13 +2,13 @@
 
 Solo se leen la carpeta en la que estás y las portadas de la página que ves. ]]
 
-local BookList = require("ui/widget/booklist")
 local DocumentRegistry = require("document/documentregistry")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
+local util = require("util")
 
 local Cola = require("kozy.cola")
 local Datos = require("kozy.datos")
@@ -24,6 +24,15 @@ local ORDENES = {
     { "saga", "Por saga y número", "ordenar" },
     { "ultimos", "Últimos añadidos", "historial" },
 }
+
+local FILTROS = {
+    { "todos", "Todos", "biblioteca" },
+    { "nuevo", "Sin empezar", "libro" },
+    { "medias", "A medias", "marcador" },
+    { "terminado", "Terminados", "hecho" },
+}
+-- Se olvida al reiniciar, para que nunca parezca que faltan libros.
+local filtro = FILTROS[1]
 
 local Biblioteca = Lienzo:extend{
     name = "kozy_biblioteca",
@@ -67,24 +76,6 @@ local function listar(ruta)
     return ordenar(carpetas), ordenar(libros)
 end
 
--- Cada saga junta y por su número; los libros sueltos, detrás y por nombre.
-local function ordenarPorSaga(ruta, libros)
-    local saga = Sagas.deCarpeta(ruta)
-    for _, libro in ipairs(libros) do
-        local serie, num = saga(libro.path, libro.nombre)
-        libro.serie, libro.num = serie, num or math.huge
-    end
-    table.sort(libros, function(a, b)
-        if a.serie and b.serie then
-            if a.serie ~= b.serie then return ffiUtil.strcoll(a.serie, b.serie) end
-            if a.num ~= b.num then return a.num < b.num end
-        elseif a.serie or b.serie then
-            return a.serie ~= nil
-        end
-        return ffiUtil.strcoll(a.nombre, b.nombre)
-    end)
-end
-
 -- Los cuatro primeros libros de una carpeta, entrando en las sagas si hace falta.
 local function asomarse(carpeta)
     if carpeta.muestra then return end
@@ -107,15 +98,23 @@ end
 function Biblioteca:entrar(ruta, desde)
     self.ruta = ruta
     self.orden_libros = self.plugin.settings:readSetting("orden") or "nombre"
-    if self.orden_libros == "ultimos" then -- sin carpetas: todos los de dentro, lo nuevo primero
+    if self.orden_libros == "ultimos" or filtro[1] ~= "todos" then
+        -- Sin carpetas: todos los de dentro que cumplan el filtro, lo nuevo primero.
         self.items = {}
-        for i, libro in ipairs(Cola.ultimos(ruta)) do
-            if i > MAX_ULTIMOS then break end
-            self.items[i] = { path = libro[1], nombre = libro[1]:match("([^/]+)$") }
+        for _, libro in ipairs(Cola.ultimos(ruta)) do
+            if filtro[1] == "todos" and #self.items >= MAX_ULTIMOS then break end
+            if filtro[1] == "todos" or Datos.lectura(libro[1]) == filtro[1] then
+                self.items[#self.items + 1] = { path = libro[1], nombre = libro[1]:match("([^/]+)$") }
+            end
+        end
+        if self.orden_libros == "saga" then
+            Sagas.ordenar(self.items)
+        elseif self.orden_libros == "nombre" then
+            ordenar(self.items)
         end
     else
         local carpetas, libros = listar(ruta)
-        if self.orden_libros == "saga" then ordenarPorSaga(ruta, libros) end
+        if self.orden_libros == "saga" then Sagas.ordenar(libros) end
         self.items = carpetas
         for _, libro in ipairs(libros) do self.items[#self.items + 1] = libro end
     end
@@ -163,8 +162,10 @@ function Biblioteca:componer()
     local en_raiz = self.ruta == self.raiz
     local lado = self:px(56)
     -- Los mandos, a la izquierda y abajo: arriba a la derecha falla el táctil del Voyage.
-    self:poner(self:icono("casa", lado), m, y)
-    self:zona(0, 0, m + lado + self:px(20), self:px(110), function() self.plugin:showHome() end)
+    self:poner(self:icono(self.marcados and "cerrar" or "casa", lado), m, y)
+    self:zona(0, 0, m + lado + self:px(20), self:px(110), function()
+        if self.marcados then self:elegir(false) else self.plugin:showHome() end
+    end)
     local x = m + lado + self:px(36)
     if not en_raiz then
         self:poner(self:icono("atras", lado), x, y)
@@ -172,6 +173,11 @@ function Biblioteca:componer()
         x = x + lado + self:px(28)
     end
     local nombre = en_raiz and "Biblioteca" or self.ruta:match("([^/]+)$")
+    if self.marcados then
+        nombre = "Elige libros para la cola"
+    elseif filtro[1] ~= "todos" then
+        nombre = nombre .. ": " .. filtro[2]:lower()
+    end
     local titulo = self:texto{ nombre, letra = "tfont", n = 42, negrita = true, w = self.ancho - m - x }
     self:poner(titulo, x, y + (lado - titulo:getSize().h) / 2)
 
@@ -191,7 +197,7 @@ function Biblioteca:componer()
         end
     end
     if #self.items == 0 then
-        self:poner(self:texto{ "Esta carpeta está vacía.", n = 32, color = self.GRIS }, m, self:px(160))
+        self:poner(self:texto{ filtro[1] == "todos" and "Esta carpeta está vacía." or "Aquí no hay ninguno.", n = 32, color = self.GRIS }, m, self:px(160))
     end
     self:pie(self:px(1362))
 end
@@ -204,23 +210,34 @@ function Biblioteca:libro(item, x, y, w, h)
     local ficha = self:ficha(item.path, w, h)
     self:portada(ficha, x, y, w, h, 24)
     self:lectura(item.path, x, y, w, h)
+    local puesto = self.marcados and util.arrayContains(self.marcados, item.path)
+    if puesto then self:numero(puesto, x, y, w, h) end
     self:nombre(ficha.titulo, x, y + h + self:px(6), w, false, 66)
     self:zona(x, y, w, h + self:px(72),
-        function() self.plugin:openBook(item.path) end,
+        function() if self.marcados then self:marcar(item.path) else self.plugin:openBook(item.path) end end,
         function() self.ui.file_chooser:showFileDialog({ path = item.path, is_file = true, text = item.nombre }) end)
+end
+
+-- El puesto que tendrá entre los que estás eligiendo.
+function Biblioteca:numero(n, x, y, w, h)
+    local lado, grueso = self:px(72), self:px(6)
+    for i = 0, grueso - 1 do self:recuadro(x + i, y + i, w - 2 * i, h - 2 * i, nil, self.NEGRO) end
+    self:recuadro(x, y, lado, lado, self.NEGRO)
+    local texto = self:texto{ tostring(n), n = 38, negrita = true, color = self.BLANCO }
+    local tam = texto:getSize()
+    self:poner(texto, x + (lado - tam.w) / 2, y + (lado - tam.h) / 2)
 end
 
 -- Sobre la portada: una marca si está terminado, una barra si está empezado.
 function Biblioteca:lectura(file, x, y, w, h)
-    local info = BookList.getBookInfo(file)
-    if not info.been_opened then return end
-    if Datos.terminado(info.status, info.percent_finished) then
+    local estado, avance = Datos.lectura(file)
+    if estado == "terminado" then
         local lado = self:px(52)
         self:poner(self:icono("hecho", lado), x + w - lado - self:px(8), y + h - lado - self:px(8))
-    elseif info.percent_finished then
+    elseif estado == "medias" then
         local grueso, margen = self:px(14), self:px(2)
         self:recuadro(x, y + h - grueso, w, grueso, self.BLANCO)
-        self:recuadro(x + margen, y + h - grueso + margen, math.max(margen, (w - 2 * margen) * math.min(info.percent_finished, 1)),
+        self:recuadro(x + margen, y + h - grueso + margen, math.max(margen, (w - 2 * margen) * math.min(avance, 1)),
             grueso - 2 * margen, self.NEGRO)
     end
 end
@@ -269,11 +286,98 @@ function Biblioteca:elegirOrden()
     Panel.abrir{ titulo = "Ordenar la biblioteca", columnas = 3, items = items }
 end
 
+function Biblioteca:elegirFiltro()
+    local items = {}
+    for i, f in ipairs(FILTROS) do
+        items[i] = { icono = f[3], texto = f[2], actual = f == filtro, tocar = function()
+            filtro = f
+            self:entrar(self.ruta)
+        end }
+    end
+    Panel.abrir{ titulo = "Qué libros ver", items = items }
+end
+
+-- Elegir varios libros para la cola ---------------------------------------------
+
+function Biblioteca:elegir(si)
+    self.marcados = si and {} or nil
+    self:repintar()
+end
+
+function Biblioteca:marcar(file)
+    local i = util.arrayContains(self.marcados, file)
+    if i then
+        table.remove(self.marcados, i)
+    else
+        self.marcados[#self.marcados + 1] = file
+    end
+    self:repintar()
+end
+
+-- Los libros de aquí que no estén terminados ni en la cola, cada saga en su orden.
+function Biblioteca:marcarTodos()
+    local libros = {}
+    for _, item in ipairs(self.items) do
+        if not item.carpeta then libros[#libros + 1] = { path = item.path, nombre = item.nombre } end
+    end
+    libros = Cola.pendientes(self.plugin.settings, libros)
+    if #libros == 0 then return self.plugin:avisar("Aquí no hay libros que añadir") end
+    local marcados = self.marcados
+    self.plugin:ordenarLote(libros, function() return not self.cerrada and self.marcados == marcados end, function()
+        for _, libro in ipairs(libros) do
+            if not util.arrayContains(marcados, libro.path) then marcados[#marcados + 1] = libro.path end
+        end
+        self:repintar()
+    end)
+end
+
+function Biblioteca:anadirMarcados()
+    self.plugin:anadirLote(self.marcados)
+    self:elegir(false)
+end
+
+function Biblioteca:repintar()
+    self:vaciar()
+    self:componer()
+    UIManager:setDirty(self, "ui")
+end
+
+function Biblioteca:boton(texto, x, y, w, tocar, lleno)
+    local h = self:px(72)
+    self:recuadro(x, y, w, h, lleno and self.NEGRO or self.BLANCO, self.NEGRO)
+    local widget = self:texto{ texto, n = 28, negrita = true, color = lleno and self.BLANCO or self.NEGRO }
+    local tam = widget:getSize()
+    self:poner(widget, x + (w - tam.w) / 2, y + (h - tam.h) / 2)
+    self:zona(x - self:px(12), y - self:px(8), w + self:px(24), self.alto, tocar)
+end
+
+function Biblioteca:mandos(y)
+    local lado, m = self:px(48), self:px(56)
+    if self.marcados then
+        local n = #self.marcados
+        self:boton("Todos", m, y - self:px(12), self:px(190), function() self:marcarTodos() end)
+        if n > 0 then
+            local w = self:px(220)
+            self:boton("Añadir " .. n, self.ancho - m - w, y - self:px(12), w, function() self:anadirMarcados() end, true)
+        end
+        return
+    end
+    local mandos = {
+        { "ordenar", self.elegirOrden },
+        { filtro[1] == "todos" and "filtro" or "filtro_si", self.elegirFiltro },
+        { "elegir", function() self:elegir(true) end },
+    }
+    local paso = self:px(92)
+    for i, mando in ipairs(mandos) do
+        local x = m + (i - 1) * paso
+        self:poner(self:icono(mando[1], lado), x, y)
+        self:zona(x - self:px(22), y - self:px(16), paso, self.alto, function() mando[2](self) end)
+    end
+end
+
 function Biblioteca:pie(y)
     local lado = self:px(48)
-    local m = self:px(56)
-    self:poner(self:icono("ordenar", lado), m, y)
-    self:zona(0, y - self:px(16), m + lado + self:px(70), self.alto, function() self:elegirOrden() end)
+    self:mandos(y)
     if self.paginas < 2 then return end
     local texto = self:texto{ self.pagina .. " de " .. self.paginas, n = 28 }
     local tam = texto:getSize()
@@ -281,11 +385,11 @@ function Biblioteca:pie(y)
     self:poner(texto, cx - tam.w / 2, y + (lado - tam.h) / 2)
     if self.pagina > 1 then
         self:poner(self:icono("anterior", lado), cx - self:px(190), y)
-        self:zona(cx - self:px(330), y - self:px(16), self:px(270), self.alto, function() self:pasar(-1) end)
+        self:zona(cx - self:px(220), y - self:px(16), self:px(160), self.alto, function() self:pasar(-1) end)
     end
     if self.pagina < self.paginas then
         self:poner(self:icono("siguiente", lado), cx + self:px(142), y)
-        self:zona(cx + self:px(60), y - self:px(16), cx, self.alto, function() self:pasar(1) end)
+        self:zona(cx + self:px(60), y - self:px(16), self.marcados and self:px(170) or cx, self.alto, function() self:pasar(1) end)
     end
 end
 

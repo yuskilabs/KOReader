@@ -3,6 +3,7 @@
 Todo sale de lo que KOReader ya guarda. Las bases de datos se abren en modo
 lectura, se consultan y se cierran en el momento. ]]
 
+local BookList = require("ui/widget/booklist")
 local DataStorage = require("datastorage")
 local DocSettings = require("docsettings")
 local ReadHistory = require("readhistory")
@@ -28,6 +29,14 @@ end
 -- KOReader no siempre marca como terminado un libro que has leído entero.
 function Datos.terminado(estado, avance)
     return estado == "complete" or (avance or 0) >= 1
+end
+
+-- "nuevo", "medias" o "terminado".
+function Datos.lectura(file)
+    local info = BookList.getBookInfo(file)
+    if not info.been_opened then return "nuevo" end
+    if Datos.terminado(info.status, info.percent_finished) then return "terminado" end
+    return (info.percent_finished or 0) > 0 and "medias" or "nuevo", info.percent_finished
 end
 
 -- El último abierto, aunque lo acabes de terminar: entonces se propone el siguiente.

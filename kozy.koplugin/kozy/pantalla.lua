@@ -21,6 +21,8 @@ local Pantalla = Lienzo:extend{
     name = "kozy",
     covers_fullscreen = true,
 }
+local MAX_EXPLORAR = 60
+local explorados = {} -- libros terminados cuya carpeta ya se ha mirado
 local NEGRO, GRIS, CLARO = Lienzo.NEGRO, Lienzo.GRIS, Lienzo.CLARO
 
 function Pantalla:init()
@@ -49,7 +51,8 @@ function Pantalla:consultar()
     local saga
     if self.actual then
         local ficha = self.fichas[self.actual.file]
-        saga = { file = self.actual.file, serie = ficha.serie, serie_num = ficha.serie_num }
+        saga = { file = self.actual.file, serie = ficha.serie, serie_num = ficha.serie_num,
+            terminado = Datos.terminado(self.actual.estado, self.actual.avance) }
     end
     self.cola, self.elegidos = Cola.montar(self.settings, saga)
     for _, item in ipairs(self.cola) do self:ficha(item.file, m.cola_w, m.cola_h) end
@@ -87,6 +90,28 @@ function Pantalla:pedirPortadas()
             UIManager:setDirty(self, "ui", ficha.region)
         end
     end, function() return not self.cerrada and self.fichas == fichas end)
+    self:buscarSaga()
+end
+
+-- Al terminar un libro, si no se sabe cuál sigue en su saga, se mira una vez
+-- dentro de los otros libros de su carpeta.
+function Pantalla:buscarSaga()
+    local libro = self.actual
+    if not libro or explorados[libro.file] or not self.settings:nilOrTrue("completar")
+            or not Datos.terminado(libro.estado, libro.avance) then return end
+    local ficha = self.fichas[libro.file]
+    if ficha.provisional then return end
+    explorados[libro.file] = true
+    if not ficha.serie or not ficha.serie_num then return end
+    local dir = libro.file:match("^(.*)/")
+    local _, primero = Sagas.siguientes(ficha.serie, ficha.serie_num, dir)
+    if primero and primero <= ficha.serie_num + 1 then return end
+    local files = Sagas.desconocidos(Sagas.libros(dir))
+    if #files == 0 or #files > MAX_EXPLORAR then return end
+    local m = self.medidas
+    Portadas.aprender(files, m.cola_w, m.cola_h, function() return not self.cerrada end, function()
+        if Sagas.siguientes(ficha.serie, ficha.serie_num, dir)[1] then self:recargar() end
+    end)
 end
 
 -- Composición -----------------------------------------------------------------
