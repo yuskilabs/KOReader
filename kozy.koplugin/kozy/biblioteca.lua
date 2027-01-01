@@ -13,6 +13,7 @@ local util = require("util")
 
 local Cola = require("kozy.cola")
 local Datos = require("kozy.datos")
+local Letras = require("kozy.letras")
 local Lienzo = require("kozy.lienzo")
 local Panel = require("kozy.panel")
 local Portadas = require("kozy.portadas")
@@ -50,7 +51,14 @@ function Biblioteca:init()
     self:reenviar()
     self.fichas = {}
     self.raiz = ffiUtil.realpath(self.raiz)
-    self:entrar(self.ruta or self.raiz)
+    -- Donde la dejaste, si esa carpeta sigue ahí.
+    local sitio = self.plugin.settings:readSetting("sitio")
+    if sitio and (sitio.ruta == self.raiz or sitio.ruta:sub(1, #self.raiz + 1) == self.raiz .. "/")
+            and lfs.attributes(sitio.ruta, "mode") == "directory" then
+        self:entrar(sitio.ruta, nil, sitio.pagina)
+    else
+        self:entrar(self.raiz)
+    end
 end
 
 local function visible(name)
@@ -58,7 +66,7 @@ local function visible(name)
 end
 
 local function ordenar(lista)
-    table.sort(lista, function(a, b) return ffiUtil.strcoll(a.nombre, b.nombre) end)
+    table.sort(lista, Letras.antes)
     return lista
 end
 
@@ -100,7 +108,7 @@ local function asomarse(carpeta)
     end
 end
 
-function Biblioteca:entrar(ruta, desde)
+function Biblioteca:entrar(ruta, desde, pagina)
     self.ruta = ruta
     self.orden_libros = self.plugin.settings:readSetting("orden") or "nombre"
     if self.orden_libros == "ultimos" or filtro[1] ~= "todos" then
@@ -123,7 +131,7 @@ function Biblioteca:entrar(ruta, desde)
         self.items = carpetas
         for _, libro in ipairs(libros) do self.items[#self.items + 1] = libro end
     end
-    self.pagina = 1
+    self.pagina = math.max(1, math.min(pagina or 1, math.ceil(#self.items / (COLUMNAS * FILAS))))
     for i, item in ipairs(self.items) do -- al subir, vuelve a la página donde estabas
         if item.path == desde then self.pagina = math.ceil(i / (COLUMNAS * FILAS)) end
     end
@@ -247,6 +255,45 @@ function Biblioteca:lectura(file, x, y, w, h)
     end
 end
 
+-- Tamaño de cada portada en el mosaico de una carpeta con n libros a la vista.
+local function tallaMosaico(px, n, w, h)
+    local iw, ih = w - 2 * px(12), h - 2 * px(12)
+    if n == 1 then return iw, ih end
+    if n == 2 then return math.floor(iw * 0.64), math.floor(ih * 0.64) end
+    return math.floor((iw - px(9)) / 2), math.floor((ih - px(9)) / 2)
+end
+
+-- Todas las portadas que se pueden llegar a ver: { { file =, w =, h =, saga = }, ... }
+-- seguidas las de un mismo libro. `saga` marca la que sirve para apuntar su saga.
+function Biblioteca.portadas(raiz)
+    local px = Lienzo.medida
+    local w, h = px(219), px(322)
+    local archivos, tallas = {}, {}
+    local function pedir(file, pw, ph)
+        if not tallas[file] then
+            tallas[file] = {}
+            archivos[#archivos + 1] = file
+        end
+        tallas[file][pw .. "x" .. ph] = { file = file, w = pw, h = ph, saga = pw == w }
+    end
+    local function recorrer(ruta)
+        local carpetas, libros = listar(ruta)
+        for _, libro in ipairs(libros) do pedir(libro.path, w, h) end
+        for _, carpeta in ipairs(carpetas) do
+            asomarse(carpeta)
+            local pw, ph = tallaMosaico(px, #carpeta.muestra, w, h)
+            for _, file in ipairs(carpeta.muestra) do pedir(file, pw, ph) end
+            recorrer(carpeta.path)
+        end
+    end
+    recorrer(ffiUtil.realpath(raiz))
+    local pedidos = {}
+    for _, file in ipairs(archivos) do
+        for _, p in pairs(tallas[file]) do pedidos[#pedidos + 1] = p end
+    end
+    return pedidos
+end
+
 -- Una portada, dos en diagonal, tres o cuatro en cuadrícula.
 function Biblioteca:carpeta(item, x, y, w, h)
     asomarse(item)
@@ -255,15 +302,14 @@ function Biblioteca:carpeta(item, x, y, w, h)
     local n = #item.muestra
     local borde, hueco = self:px(12), self:px(9)
     local iw, ih = w - 2 * borde, h - 2 * borde
-    local pw, ph = math.floor((iw - hueco) / 2), math.floor((ih - hueco) / 2)
+    local pw, ph = tallaMosaico(function(v) return self:px(v) end, n, w, h)
     local sitios
     if n == 0 then
         local lado = self:px(72)
         self:poner(self:icono("carpeta", lado), x + (w - lado) / 2, y + (h - lado) / 2)
     elseif n == 1 then
-        pw, ph, sitios = iw, ih, { { 0, 0 } }
+        sitios = { { 0, 0 } }
     elseif n == 2 then
-        pw, ph = math.floor(iw * 0.64), math.floor(ih * 0.64)
         sitios = { { 0, 0 }, { iw - pw, ih - ph } }
     else
         sitios = { { 0, 0 }, { pw + hueco, 0 }, { 0, ph + hueco }, { pw + hueco, ph + hueco } }
@@ -380,6 +426,35 @@ function Biblioteca:mandos(y)
     end
 end
 
+-- Saltar a otra página: por letra o, si el orden no es alfabético, por número.
+function Biblioteca:elegirPagina()
+    local por_pagina = COLUMNAS * FILAS
+    local items, vistas = {}, {}
+    local function anadir(letra, pagina, actual)
+        items[#items + 1] = { letra = letra, nombre = letra, actual = actual, tocar = function() self:pasar(pagina - self.pagina) end }
+    end
+    if self.orden_libros ~= "ultimos" then
+        for i, item in ipairs(self.items) do
+            local letra = Letras.inicial(not item.carpeta and item.serie or item.nombre)
+            if not vistas[letra] then
+                vistas[letra] = true
+                local pagina = math.ceil(i / por_pagina)
+                anadir(letra, pagina, pagina == self.pagina)
+            end
+        end
+    end
+    table.sort(items, Letras.antes) -- las carpetas van antes que los libros sueltos
+    local titulo = "Ir a la letra"
+    if #items < 2 then
+        titulo, items = "Ir a la página", {}
+        local paso = math.ceil(self.paginas / 28)
+        for p = 1, self.paginas, paso do
+            anadir(tostring(p), p, self.pagina >= p and self.pagina < p + paso)
+        end
+    end
+    Panel.abrir{ titulo = titulo, columnas = 7, items = items }
+end
+
 function Biblioteca:pie(y)
     local lado = self:px(48)
     self:mandos(y)
@@ -388,6 +463,7 @@ function Biblioteca:pie(y)
     local tam = texto:getSize()
     local cx = self.ancho / 2
     self:poner(texto, cx - tam.w / 2, y + (lado - tam.h) / 2)
+    self:zona(cx - self:px(60), y - self:px(16), self:px(120), self.alto, function() self:elegirPagina() end)
     if self.pagina > 1 then
         self:poner(self:icono("anterior", lado), cx - self:px(190), y)
         self:zona(cx - self:px(220), y - self:px(16), self:px(160), self.alto, function() self:pasar(-1) end)
@@ -450,13 +526,8 @@ end
 
 -- Tras borrar, mover o cambiar algo con el menú de un libro.
 function Biblioteca:recargar()
-    local pagina = self.pagina
     if lfs.attributes(self.ruta, "mode") ~= "directory" then self.ruta = self.raiz end
-    self:entrar(self.ruta)
-    if pagina > 1 and pagina <= self.paginas then
-        self.pagina = pagina
-        self:mostrar()
-    end
+    self:entrar(self.ruta, nil, self.pagina)
 end
 
 function Biblioteca:soltarPortadas()
@@ -469,6 +540,12 @@ end
 function Biblioteca:onCloseWidget()
     self.cerrada = true
     Sagas.guardar()
+    local settings = self.plugin.settings
+    local sitio = settings:readSetting("sitio") or {}
+    if sitio.ruta ~= self.ruta or sitio.pagina ~= self.pagina then
+        settings:saveSetting("sitio", { ruta = self.ruta, pagina = self.pagina })
+        settings:flush()
+    end
     self:vaciar()
     self:soltarPortadas()
     if self.plugin.biblioteca == self then self.plugin.biblioteca = nil end

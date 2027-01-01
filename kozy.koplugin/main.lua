@@ -181,10 +181,9 @@ end
 function KOzy:ordenarLote(libros, vigente, hecho)
     local Sagas = require("kozy.sagas")
     local files = Sagas.desconocidos(libros)
-    local Screen = require("device").screen
-    local u = math.min(Screen:getWidth() / 1072, Screen:getHeight() / 1448)
+    local px = require("kozy.lienzo").medida
     if #files > 0 then self:avisar("Mirando el orden de los libros…") end
-    require("kozy.portadas").aprender(files, math.floor(219 * u + 0.5), math.floor(322 * u + 0.5), vigente, function()
+    require("kozy.portadas").aprender(files, px(219), px(322), vigente, function()
         Sagas.ordenar(libros)
         hecho()
     end)
@@ -309,6 +308,14 @@ function KOzy:addToMainMenu(menu_items)
                 items[#items + 1] = Atajos.menu(self, i)
             end
             items[#items].separator = true
+            items[#items + 1] = {
+                text = "Preparar todas las portadas",
+                help_text = "Hazlo una vez, con el Kindle enchufado: después la biblioteca se abre sin esperar a las portadas. Si añades muchos libros, puedes repetirlo.",
+                keep_menu_open = true,
+                callback = function()
+                    require("kozy.preparar")(G_reader_settings:readSetting("home_dir") or self.ui.file_chooser.path)
+                end,
+            }
             items[#items + 1] = {
                 text = "Buscar actualizaciones",
                 keep_menu_open = true,

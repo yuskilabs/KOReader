@@ -21,7 +21,7 @@ local Sagas = require("kozy.sagas")
 local Portadas = {}
 
 local DIR = DataStorage:getDataDir() .. "/cache/kozy"
-local MAX_GUARDADAS = 1500 -- unos 10 MB
+local MAX_GUARDADAS = 4000 -- unos 30 MB
 local CAMPOS = { "titulo", "autor", "serie", "serie_num" }
 
 local function fecha(path)
@@ -82,11 +82,13 @@ function Portadas.provisional(file)
     return { titulo = file:match("([^/]+)%.[^.]+$") or file, provisional = true }
 end
 
--- Dentro del proceso aparte.
-local function extraer(file, w, h)
+-- Dentro del proceso aparte. El último libro se guarda abierto, por si hace
+-- falta su portada en otro tamaño.
+local abierto = {}
+local function abrir(file)
+    if abierto.file == file then return abierto.datos, abierto.portada end
+    if abierto.portada then abierto.portada:free() end
     local BookInfo = require("apps/filemanager/filemanagerbookinfo")
-    local RenderImage = require("ui/renderimage")
-    local destino = clave(file, w, h)
     local datos = {}
     local ok, props = pcall(BookInfo.getDocProps, { ui = {} }, file)
     if ok and props then
@@ -96,9 +98,16 @@ local function extraer(file, w, h)
         datos.serie_num = props.series_index
     end
     datos.titulo = datos.titulo or Portadas.provisional(file).titulo
-    local bb
     local bien, portada = pcall(BookInfo.getCoverImage, BookInfo, nil, file)
-    if bien and portada then
+    abierto = { file = file, datos = datos, portada = bien and portada or nil }
+    return abierto.datos, abierto.portada
+end
+
+local function extraer(file, w, h)
+    local destino = clave(file, w, h)
+    local datos, portada = abrir(file)
+    local bb
+    if portada then
         local pw, ph = portada:getWidth(), portada:getHeight()
         -- Casi todas encajan en el hueco; las muy distintas conservan su forma.
         local forma = (pw / ph) / (w / h)
@@ -106,10 +115,10 @@ local function extraer(file, w, h)
             local f = math.min(w / pw, h / ph)
             w, h = math.floor(pw * f + 0.5), math.floor(ph * f + 0.5)
         end
-        portada = RenderImage:scaleBlitBuffer(portada, w, h, true)
+        local reducida = require("ui/renderimage"):scaleBlitBuffer(portada, w, h, false)
         bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
-        bb:blitFrom(portada, 0, 0, 0, 0, w, h)
-        portada:free()
+        bb:blitFrom(reducida, 0, 0, 0, 0, w, h)
+        if reducida ~= portada then reducida:free() end
     end
     escribir(destino, datos, bb)
 end
@@ -118,10 +127,10 @@ local function podar(en_uso)
     local viejas = {}
     for name in lfs.dir(DIR) do
         local path = DIR .. "/" .. name
-        if name:sub(1, 1) ~= "." and not en_uso[path] then
-            viejas[#viejas + 1] = { path, fecha(path) }
-        end
+        if name:sub(1, 1) ~= "." and not en_uso[path] then viejas[#viejas + 1] = { path } end
     end
+    if #viejas < MAX_GUARDADAS then return end
+    for _, vieja in ipairs(viejas) do vieja[2] = fecha(vieja[1]) end
     table.sort(viejas, function(a, b) return a[2] > b[2] end)
     for i = MAX_GUARDADAS, #viejas do os.remove(viejas[i][1]) end
 end
@@ -192,6 +201,15 @@ function Portadas.preparar(pedidos, lista, vigente)
         UIManager:scheduleIn(0.3, mirar)
     end
     lanzar()
+end
+
+-- De una lista de pedidos, los que aún no están hechos.
+function Portadas.faltan(pedidos)
+    local salida = {}
+    for _, p in ipairs(pedidos) do
+        if not lfs.attributes(clave(p.file, p.w, p.h), "mode") then salida[#salida + 1] = p end
+    end
+    return salida
 end
 
 -- Mira dentro de esos libros para saber su saga y llama a `hecho()` al acabar.

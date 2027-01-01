@@ -54,6 +54,11 @@ function Lienzo:reenviar()
     } }
 end
 
+-- Lo mismo que px, sin tener una pantalla abierta.
+function Lienzo.medida(n)
+    return math.floor(n * math.min(Screen:getWidth() / 1072, Screen:getHeight() / 1448) + 0.5)
+end
+
 function Lienzo:px(n)
     return math.floor(n * self.u + 0.5)
 end
