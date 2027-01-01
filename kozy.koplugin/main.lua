@@ -27,9 +27,11 @@ function KOzy:init()
             category = "none", event = evento, title = "KOzy: " .. evento:sub(5):lower(), filemanager = true,
         })
     end
-    if self.ui.document then return end -- dentro de un libro no hay nada más que hacer
-
     self.ui.menu:registerToMainMenu(self)
+    if self.ui.document then -- dentro de un libro, solo las barras de lectura
+        self.lectura = require("kozy.lectura").poner(self.ui, settings)
+        return
+    end
     self:addFileButton()
 
     if self:isHome() and not self.ui.selected_files then
@@ -140,19 +142,24 @@ end
 
 -- Si algo abre un libro o cambia de carpeta, la pantalla se aparta.
 function KOzy:onShowingReader() self:hide() end
-function KOzy:onCloseWidget() self:hide() end
+function KOzy:onCloseWidget()
+    self.lectura = nil
+    self:hide()
+end
 function KOzy:onPathChanged() self:hide() end
 function KOzy:onSetDimensions() self:hide() end
 
 function KOzy:onResume()
     if self.pantalla then self.pantalla:onDespertar() end
+    if self.lectura then self.lectura:empezarSesion() end
 end
 
 -- Los iconos siguen al Wi-Fi, la luz, el modo noche y el cargador.
 function KOzy:actualizarEstado()
-    if self.pantalla then
+    if self.pantalla or self.lectura then
         UIManager:nextTick(function()
             if self.pantalla then self.pantalla:actualizarEstado() end
+            if self.lectura then self.lectura:actualizarEstado() end
         end)
     end
 end
@@ -231,7 +238,32 @@ function KOzy:addFileButton()
     end)
 end
 
+-- Las barras de arriba y abajo al leer.
+function KOzy:menuLectura()
+    return {
+        text = "Barras de lectura",
+        help_text = "Al leer, arriba salen la hora, el tiempo de esta sesión, el capítulo, la batería y el Wi-Fi si está conectado; abajo, el avance del libro con sus capítulos y las páginas.\n\nNo se muestran mientras Bookends esté activo, ni en PDF o cómics.",
+        checked_func = function() return self.settings:nilOrTrue("lectura") end,
+        callback = function()
+            self.settings:saveSetting("lectura", not self.settings:nilOrTrue("lectura"))
+            self.settings:flush()
+            if self.lectura then
+                UIManager:setDirty(self.ui.dialog, "ui")
+                if self.settings:isTrue("lectura") and self.lectura:ocupada() then
+                    self:avisar("Desactiva Bookends para verlas")
+                end
+            end
+        end,
+    }
+end
+
 function KOzy:addToMainMenu(menu_items)
+    if self.ui.document then
+        menu_items.kozy = self:menuLectura()
+        menu_items.kozy.text = "KOzy: barras de lectura"
+        menu_items.kozy.sorting_hint = "tools"
+        return
+    end
     menu_items.kozy = {
         text = "KOzy (pantalla de inicio)",
         sorting_hint = "tools",
@@ -251,6 +283,7 @@ function KOzy:addToMainMenu(menu_items)
                         self.settings:flush()
                     end,
                 },
+                self:menuLectura(),
                 {
                     text = "Completar la cola sola",
                     help_text = "Rellena los huecos con el siguiente de la saga y los últimos libros añadidos sin empezar.",
