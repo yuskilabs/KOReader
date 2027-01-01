@@ -2,6 +2,7 @@
 
 Solo se leen la carpeta en la que estás y las portadas de la página que ves. ]]
 
+local Device = require("device")
 local DocumentRegistry = require("document/documentregistry")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
@@ -42,6 +43,10 @@ local Biblioteca = Lienzo:extend{
 function Biblioteca:init()
     self:preparar()
     self.ges_events.Deslizar = { GestureRange:new{ ges = "swipe", range = self.dimen } }
+    if Device:hasKeys() then -- los botones físicos pasan página, como al leer
+        self.key_events.Siguiente = { { Device.input.group.PgFwd }, event = "PasarPagina", args = 1 }
+        self.key_events.Anterior = { { Device.input.group.PgBack }, event = "PasarPagina", args = -1 }
+    end
     self:reenviar()
     self.fichas = {}
     self.raiz = ffiUtil.realpath(self.raiz)
@@ -398,6 +403,11 @@ function Biblioteca:pasar(d)
     if p < 1 or p > self.paginas then return end
     self.pagina = p
     self:mostrar()
+end
+
+function Biblioteca:onPasarPagina(d)
+    self:pasar(d)
+    return true
 end
 
 function Biblioteca:subir()

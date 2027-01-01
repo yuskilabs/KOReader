@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.2.1
+- Los botones físicos del Kindle pasan página en la biblioteca.
+
 ## 1.2.0
 - Al terminar un libro, el inicio te propone el primero de la cola con un botón para empezarlo.
 - La biblioteca se ordena por nombre, por saga y número, o por lo último añadido (icono de abajo a la izquierda).
