@@ -1,5 +1,10 @@
 # Novedades
 
+## 1.5.0
+- Desliza hacia abajo desde la parte alta para cerrar la ventana que esté encima, en todo KOReader. En la biblioteca de KOzy, vuelve al inicio.
+- Desliza en diagonal desde la parte alta para tocar la X sin llegar a la esquina: abajo a la izquierda, la X; abajo a la derecha, el icono de al lado.
+- El inicio ya no se cierra con parches que cierran ventanas al deslizar.
+
 ## 1.4.0
 - «Preparar todas las portadas», en el menú de KOzy: se hace una vez y la biblioteca ya no las saca mientras la miras.
 - Al tocar el número de página de la biblioteca, puedes saltar a una letra.

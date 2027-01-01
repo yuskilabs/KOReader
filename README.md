@@ -78,6 +78,7 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 - La biblioteca se abre donde la dejaste y, al tocar el número de página, salta a la letra que elijas. Con **KOzy › Preparar todas las portadas** se sacan todas de una vez.
 - En la biblioteca, los botones físicos del Kindle pasan página.
 - Al leer, enseña arriba la hora, el tiempo de la sesión, el capítulo y la batería, y abajo el avance del libro con sus capítulos y las páginas.
+- Cierra cualquier ventana de KOReader deslizando hacia abajo desde la parte alta, o toca la X por ti si deslizas en diagonal. Se pueden quitar en el menú de KOzy.
 - Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
 - Los iconos de Wi-Fi, luz, modo noche y batería muestran su estado.
 

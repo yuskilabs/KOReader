@@ -530,6 +530,9 @@ function Pantalla:soltarPortadas()
     self.fichas = {}
 end
 
+-- El inicio no se cierra: debajo solo está el explorador.
+function Pantalla:onClose() return true end
+
 function Pantalla:onCloseWidget()
     self.cerrada = true
     Sagas.guardar()

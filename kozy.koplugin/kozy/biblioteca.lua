@@ -537,6 +537,15 @@ function Biblioteca:soltarPortadas()
     self.fichas, self.orden = {}, {}
 end
 
+-- Cerrarla es volver al inicio. Si KOReader está saliendo, ya no habrá a dónde.
+function Biblioteca:onClose()
+    UIManager:nextTick(function()
+        if self.plugin.biblioteca ~= self then return end
+        if self.marcados then self:elegir(false) else self.plugin:showHome() end
+    end)
+    return true
+end
+
 function Biblioteca:onCloseWidget()
     self.cerrada = true
     Sagas.guardar()
