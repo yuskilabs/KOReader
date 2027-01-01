@@ -37,7 +37,7 @@ end
 -- Al conectarse, desconectarse o enchufarlo: solo la franja de arriba.
 function Lectura:actualizarEstado()
     if not self.u or not self:visible() then return end
-    UIManager:setDirty(self.ui.dialog, "ui", Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = self:px(62) })
+    UIManager:setDirty(self.ui.dialog, "ui", Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = self:px(64) })
 end
 
 -- Si Bookends está dibujando lo suyo, las dos barras se pisarían.
@@ -107,27 +107,22 @@ function Lectura:arriba(bb, x, y, pagina)
         toc:getTocTitleByPage(pagina), self:estado())
     -- La línea de debajo se va llenando con el capítulo.
     local total = toc:getChapterPageCount(pagina) or 1
-    self:barra(bb, x, y + self:px(54), self.ancho, self:px(6), (toc:getChapterPagesDone(pagina) or 0) / math.max(1, total - 1))
+    self:barra(bb, x, y + self:px(53), self.ancho, self:px(9), (toc:getChapterPagesDone(pagina) or 0) / math.max(1, total - 1))
 end
 
 function Lectura:abajo(bb, x, y, pagina, paginas)
-    local margen, grueso = self:px(8), self:px(8)
+    local margen, grueso = self:px(8), self:px(10)
     local w = self.ancho - 2 * margen
-    local by = y + self.alto - self:px(62)
+    local by = y + self.alto - self:px(66)
     local leido = self:barra(bb, x + margen, by, w, grueso, pagina / paginas)
-    -- Una marca donde empieza cada capítulo de primer nivel.
-    local ancho, asoma = self:px(3), self:px(4)
+    -- Una marca donde empieza cada capítulo de primer nivel: blanca si ya ha pasado.
+    local ancho = self:px(3)
     for _, p in ipairs(self.ui.toc:getTocTicks(1) or {}) do
         local tx = math.min(math.floor(w * (p - 1) / paginas + 0.5), w - ancho)
-        local en_leido = tx + ancho <= leido
-        if en_leido then
-            bb:paintRect(x + margen + tx, by, ancho, grueso, BLANCO)
-        else
-            bb:paintRect(x + margen + tx, by - asoma, ancho, grueso + asoma, NEGRO)
-        end
+        bb:paintRect(x + margen + tx, by, ancho, grueso, tx + ancho <= leido and BLANCO or NEGRO)
     end
     local quedan = self.ui.toc:getChapterPagesLeft(pagina, true) or paginas - pagina
-    self:linea(bb, x, by + self:px(18),
+    self:linea(bb, x, by + self:px(21),
         quedan == 1 and "1 página restante" or quedan .. " páginas restantes",
         pagina .. " de " .. paginas, math.floor(100 * pagina / paginas) .. "%")
 end
