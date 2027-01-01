@@ -19,6 +19,7 @@ local settings
 function KOzy:init()
     settings = settings or LuaSettings:open(DataStorage:getSettingsDir() .. "/kozy.lua")
     self.settings = settings
+    require("kozy.gestos").poner(settings)
     Dispatcher:registerAction("kozy", {
         category = "none", event = "MostrarKOzy", title = "KOzy: pantalla de inicio", general = true,
     })
@@ -256,6 +257,18 @@ function KOzy:menuLectura()
     }
 end
 
+-- Gestos para cerrar ventanas en todo KOReader.
+function KOzy:menuGesto(clave, texto, ayuda)
+    return {
+        text = texto, help_text = ayuda,
+        checked_func = function() return self.settings:nilOrTrue(clave) end,
+        callback = function()
+            self.settings:saveSetting(clave, not self.settings:nilOrTrue(clave))
+            self.settings:flush()
+        end,
+    }
+end
+
 function KOzy:addToMainMenu(menu_items)
     if self.ui.document then
         menu_items.kozy = self:menuLectura()
@@ -283,6 +296,10 @@ function KOzy:addToMainMenu(menu_items)
                     end,
                 },
                 self:menuLectura(),
+                self:menuGesto("cerrar_deslizando", "Deslizar hacia abajo para cerrar",
+                    "Empieza en la parte alta de la pantalla. Cierra la ventana que esté encima, en todo KOReader; nunca el libro ni el inicio. En la biblioteca de KOzy vuelve al inicio."),
+                self:menuGesto("toque_virtual", "Deslizar en diagonal para tocar la X",
+                    "Para pantallas que no responden en la esquina superior derecha. Desde la parte alta, en diagonal hacia abajo: a la izquierda toca la X; a la derecha, el icono de al lado. No actúa sobre la página de un libro."),
                 {
                     text = "Completar la cola sola",
                     help_text = "Rellena los huecos con el siguiente de la saga y los últimos libros añadidos sin empezar.",
