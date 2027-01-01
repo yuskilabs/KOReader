@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.3.1
+- Barras de lectura más gruesas y marcas de capítulo que ya no sobresalen: negras, o blancas si ya han pasado.
+
 ## 1.3.0
 - Barras de lectura: arriba, hora, tiempo de la sesión, capítulo, batería y Wi-Fi si está conectado; abajo, avance con los capítulos de primer nivel, páginas que quedan y porcentaje. Salen al desactivar Bookends y se pueden quitar en el menú de KOzy.
 
