@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.3.2
+- Las dos barras de lectura tienen el mismo grosor.
+
 ## 1.3.1
 - Barras de lectura más gruesas y marcas de capítulo que ya no sobresalen: negras, o blancas si ya han pasado.
 

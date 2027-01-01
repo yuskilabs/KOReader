@@ -18,6 +18,7 @@ local Screen = Device.screen
 local NEGRO, BLANCO = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
 local LEIDO, POR_LEER = Blitbuffer.COLOR_GRAY_5, Blitbuffer.COLOR_GRAY
 local LETRA = 26
+local GRUESO = 10 -- el de las dos barras
 local WIFI = "\xEE\xB2\xA8"
 
 local Lectura = {}
@@ -107,11 +108,11 @@ function Lectura:arriba(bb, x, y, pagina)
         toc:getTocTitleByPage(pagina), self:estado())
     -- La línea de debajo se va llenando con el capítulo.
     local total = toc:getChapterPageCount(pagina) or 1
-    self:barra(bb, x, y + self:px(53), self.ancho, self:px(9), (toc:getChapterPagesDone(pagina) or 0) / math.max(1, total - 1))
+    self:barra(bb, x, y + self:px(53), self.ancho, self:px(GRUESO), (toc:getChapterPagesDone(pagina) or 0) / math.max(1, total - 1))
 end
 
 function Lectura:abajo(bb, x, y, pagina, paginas)
-    local margen, grueso = self:px(8), self:px(10)
+    local margen, grueso = self:px(8), self:px(GRUESO)
     local w = self.ancho - 2 * margen
     local by = y + self.alto - self:px(66)
     local leido = self:barra(bb, x + margen, by, w, grueso, pagina / paginas)
