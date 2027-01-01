@@ -64,9 +64,9 @@ KOReader 2025.08 o posterior.
 
 Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y se cierra al leer, sin nada trabajando de fondo. Pensada para un Kindle Voyage, en vertical.
 
-| Inicio | Biblioteca | Menú |
-|:---:|:---:|:---:|
-| ![Pantalla de inicio](imagenes/kozy-inicio.png) | ![Biblioteca](imagenes/kozy-biblioteca.png) | ![Menú](imagenes/kozy-menu.png) |
+| Inicio | Biblioteca | Menú | Lectura |
+|:---:|:---:|:---:|:---:|
+| ![Pantalla de inicio](imagenes/kozy-inicio.png) | ![Biblioteca](imagenes/kozy-biblioteca.png) | ![Menú](imagenes/kozy-menu.png) | ![Lectura](imagenes/kozy-lectura.png) |
 
 ### Qué hace
 
@@ -76,6 +76,7 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 - Calcula cuándo acabarás el libro y, al terminarlo, te propone el siguiente de la saga o de tu cola.
 - Los iconos de abajo de la biblioteca sirven para ordenarla (nombre, saga o últimos añadidos), filtrarla (sin empezar, a medias o terminados) y poner varios libros en la cola a la vez.
 - En la biblioteca, los botones físicos del Kindle pasan página.
+- Al leer, enseña arriba la hora, el tiempo de la sesión, el capítulo y la batería, y abajo el avance del libro con sus capítulos y las páginas.
 - Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
 - Los iconos de Wi-Fi, luz, modo noche y batería muestran su estado.
 

@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.3.0
+- Barras de lectura: arriba, hora, tiempo de la sesión, capítulo, batería y Wi-Fi si está conectado; abajo, avance con los capítulos de primer nivel, páginas que quedan y porcentaje. Salen al desactivar Bookends y se pueden quitar en el menú de KOzy.
+
 ## 1.2.1
 - Los botones físicos del Kindle pasan página en la biblioteca.
 
