@@ -7,8 +7,9 @@ local DataStorage = require("datastorage")
 local DocumentRegistry = require("document/documentregistry")
 local LuaSettings = require("luasettings")
 local SQ3 = require("lua-ljsqlite3/init")
-local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
+
+local Letras = require("kozy.letras")
 
 local Sagas = {}
 
@@ -122,12 +123,12 @@ function Sagas.ordenar(libros)
     end
     table.sort(libros, function(a, b)
         if a.serie and b.serie then
-            if a.serie ~= b.serie then return ffiUtil.strcoll(a.serie, b.serie) end
+            if a.serie ~= b.serie then return Letras.antes({ nombre = a.serie }, { nombre = b.serie }) end
             if a.num ~= b.num then return a.num < b.num end
         elseif a.serie or b.serie then
             return a.serie ~= nil
         end
-        return ffiUtil.strcoll(a.nombre, b.nombre)
+        return Letras.antes(a, b)
     end)
     return libros
 end

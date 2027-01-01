@@ -1,5 +1,11 @@
 # Novedades
 
+## 1.4.0
+- «Preparar todas las portadas», en el menú de KOzy: se hace una vez y la biblioteca ya no las saca mientras la miras.
+- Al tocar el número de página de la biblioteca, puedes saltar a una letra.
+- El orden por nombre no cuenta tildes ni comillas, y «Libro 2» va antes que «Libro 10».
+- La biblioteca se abre en la carpeta y la página donde la dejaste.
+
 ## 1.3.2
 - Las dos barras de lectura tienen el mismo grosor.
 

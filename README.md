@@ -75,6 +75,7 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 - Abre una biblioteca con las carpetas en mosaico y el nombre debajo. Los libros terminados llevan una marca y los empezados, una barra de avance.
 - Calcula cuándo acabarás el libro y, al terminarlo, te propone el siguiente de la saga o de tu cola.
 - Los iconos de abajo de la biblioteca sirven para ordenarla (nombre, saga o últimos añadidos), filtrarla (sin empezar, a medias o terminados) y poner varios libros en la cola a la vez.
+- La biblioteca se abre donde la dejaste y, al tocar el número de página, salta a la letra que elijas. Con **KOzy › Preparar todas las portadas** se sacan todas de una vez.
 - En la biblioteca, los botones físicos del Kindle pasan página.
 - Al leer, enseña arriba la hora, el tiempo de la sesión, el capítulo y la batería, y abajo el avance del libro con sus capítulos y las páginas.
 - Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.

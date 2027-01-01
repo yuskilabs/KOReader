@@ -8,7 +8,7 @@ local Panel = Lienzo:extend{
     name = "kozy_panel",
     titulo = nil,
     columnas = 4,
-    items = nil, -- { { icono =, texto =, tocar = , actual = }, ... }
+    items = nil, -- { { icono = o letra =, texto =, tocar = , actual = }, ... }
 }
 
 function Panel:init()
@@ -29,7 +29,13 @@ function Panel:init()
         local cx = x + borde + ((i - 1) % self.columnas) * celda
         local cy = y + cabecera + math.floor((i - 1) / self.columnas) * alto
         if item.actual then self:caja(cx + self:px(6), cy, celda - self:px(12), alto - self:px(8), self.FONDO) end
-        self:poner(self:icono(item.icono, lado), cx + (celda - lado) / 2, cy + self:px(con_texto and 14 or 33))
+        if item.letra then
+            local letra = self:texto{ item.letra, n = 38, negrita = true }
+            local tam = letra:getSize()
+            self:poner(letra, cx + (celda - tam.w) / 2, cy + (alto - self:px(8) - tam.h) / 2)
+        else
+            self:poner(self:icono(item.icono, lado), cx + (celda - lado) / 2, cy + self:px(con_texto and 14 or 33))
+        end
         if con_texto then
             local texto = self:parrafo{ item.texto, n = 25, w = celda - self:px(16), h = self:px(70), centro = true, linea = 0.1,
                 fondo = item.actual and self.FONDO }
