@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.8.2
+- El lomo de las portadas sale también en la pantalla de inicio y en los accesos rápidos al leer. Se quita, como antes, en «Etiquetas y lomo».
+
 ## 1.8.1
 - Esquinas ligeramente redondeadas en portadas, sombras de las carpetas, botones, paneles y barras, a juego con los iconos.
 

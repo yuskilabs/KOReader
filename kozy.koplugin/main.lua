@@ -213,6 +213,7 @@ function KOzy:menuAspecto()
                 if self.biblioteca then return self.biblioteca:cambiarAspecto(a[1]) end
                 self.settings:saveSetting(a[1], not self.settings:nilOrTrue(a[1]))
                 self.settings:flush()
+                if self.pantalla then self.pantalla:recargar() end
             end,
         }
     end

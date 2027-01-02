@@ -15,6 +15,7 @@ local Cola = require("kozy.cola")
 local Datos = require("kozy.datos")
 local Lienzo = require("kozy.lienzo")
 local Portadas = require("kozy.portadas")
+local Lomo = require("kozy.lomo")
 local Rejilla = require("kozy.rejilla")
 local Sagas = require("kozy.sagas")
 
@@ -65,6 +66,7 @@ function Pantalla:ficha(file, w, h)
     if not ficha then
         ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
         ficha.file, ficha.w, ficha.h = file, w, h
+        Lomo.poner(ficha, self.settings)
         if not ficha.provisional then Sagas.apuntar(file, ficha.serie, ficha.serie_num) end
         self.fichas[file] = ficha
     end

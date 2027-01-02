@@ -26,16 +26,21 @@ local function franja(n)
     return columnas
 end
 
-local Lomo = {}
-
 -- Sobre una portada en gris (TYPE_BB8).
-function Lomo.poner(bb)
+local function dibujar(bb)
     local w, h, paso = bb:getWidth(), bb:getHeight(), tonumber(bb.stride)
     local puntos = ffi.cast("uint8_t *", bb.data)
     for i, columna in ipairs(franja(math.max(4, math.floor(w * ANCHO + 0.5)))) do
         local queda, suma = columna[1], columna[2] + 0.5
         for p = i - 1, i - 1 + (h - 1) * paso, paso do puntos[p] = puntos[p] * queda + suma end
     end
+end
+
+local Lomo = {}
+
+-- Se lo pone a la ficha de un libro recién leída, si tiene portada y no lo has quitado.
+function Lomo.poner(ficha, settings)
+    if ficha.bb and settings:nilOrTrue("lomo") then dibujar(ficha.bb) end
 end
 
 return Lomo
