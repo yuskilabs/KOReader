@@ -12,6 +12,8 @@ local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
 local Screen = Device.screen
 
+local Sagas = require("kozy.sagas")
+
 local ICONOS = debug.getinfo(1, "S").source:match("^@(.*)/kozy/[^/]*$") .. "/iconos/"
 
 local RADIO = 10 -- esquinas, a juego con los dibujos
@@ -209,6 +211,44 @@ function Lienzo:portada(ficha, x, y, w, h, letra, encima)
     self:dibujo(x, y, w, h, function(bb, px, py) devolverEsquinas(bb, px, py, w, h, r) end)
     self:recuadro(x, y, w, h)
     return x, y, w, h
+end
+
+-- Las etiquetas encogen con las portadas, sin dejar de leerse.
+function Lienzo:escala(w)
+    return math.max(0.72, math.min(1.2, w / self:px(219)))
+end
+
+-- Un número centrado en la parte alta (`hueco`) de su dibujo.
+function Lienzo:etiqueta(dibujo, numero, x, y, w, h, hueco)
+    self:poner(self:icono(dibujo, w, h), x, y)
+    local s = tostring(numero)
+    local n = w / self.u * (#s <= 2 and 0.52 or #s == 3 and 0.42 or 0.33)
+    if dibujo == "etiqueta_saga" and #s <= 2 then n = n * 1.15 end
+    local texto = self:texto{ s, n = n, negrita = true }
+    local tam = texto:getSize()
+    self:poner(texto, x + (w - tam.w) / 2, y + (hueco - tam.h) / 2)
+end
+
+-- El número de un libro en su saga, colgado de su portada de ancho `w`.
+function Lienzo:etiquetaSaga(ficha, settings, x, y, w)
+    if not settings:nilOrTrue("etiqueta_saga") then return end
+    local num = ficha.serie_num
+    if not ficha.serie then num = select(2, Sagas.delNombre(ficha.file:match("([^/]+)$"))) end
+    if not num then return end
+    local f = self:escala(w)
+    self:etiqueta("etiqueta_saga", num, x + self:px(24 * f), y, self:px(40 * f), self:px(52 * f), self:px(41 * f))
+end
+
+-- La sinopsis entera, en una ventana que se desliza.
+function Lienzo:verSinopsis(ficha)
+    local ventana
+    ventana = require("ui/widget/textviewer"):new{
+        title = ficha.titulo, text = ficha.sinopsis, text_type = "book_info",
+        height = math.floor(self.alto * 0.7),
+        add_default_buttons = false,
+        buttons_table = { { { text = "Cerrar", callback = function() UIManager:close(ventana) end } } },
+    }
+    UIManager:show(ventana)
 end
 
 function Lienzo:paintTo(bb, x, y)

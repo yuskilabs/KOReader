@@ -39,6 +39,16 @@ function Datos.lectura(file)
     return (info.percent_finished or 0) > 0 and "medias" or "nuevo", info.percent_finished
 end
 
+-- En qué punto está un libro, en una línea.
+function Datos.resumen(file)
+    local estado, avance = Datos.lectura(file)
+    local texto = estado == "terminado" and "Terminado" or estado == "nuevo" and "Sin empezar"
+        or string.format("Vas por el %d %%", math.floor(100 * avance))
+    local paginas = BookList.getBookInfo(file).pages
+    if paginas then texto = texto .. " · " .. paginas .. " páginas" end
+    return texto
+end
+
 -- El último abierto, aunque lo acabes de terminar: entonces se propone el siguiente.
 -- Los que has dejado en espera se saltan.
 function Datos.actual()
@@ -127,7 +137,7 @@ function Datos.fin(segundos, semana)
     if dias > 180 then return nil end
     local hoy = os.date("*t")
     local t = os.date("*t", os.time{ year = hoy.year, month = hoy.month, day = hoy.day + dias, hour = 12 })
-    return "A este ritmo lo acabas el " .. t.day .. " de " .. MESES[t.month]
+    return "A este ritmo, el " .. t.day .. " de " .. MESES[t.month]
 end
 
 local LETRAS = { "D", "L", "M", "X", "J", "V", "S" }

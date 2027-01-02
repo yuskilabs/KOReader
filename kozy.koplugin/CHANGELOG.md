@@ -1,5 +1,12 @@
 # Novedades
 
+## 1.9.0
+- Dos toques para abrir un libro de la cola o de la biblioteca: el primero lo marca y enseña su información; el segundo lo abre. Si tocas fuera, se quita la marca. El libro actual sigue abriéndose con un toque.
+- Sinopsis en el inicio y en la ficha de la biblioteca. Tócala para leerla entera.
+- «Biblioteca» pasa a la barra de abajo, y el libro actual gana sitio.
+- El número en la saga sale también en el inicio.
+- Las portadas se vuelven a preparar una vez, para guardar la sinopsis.
+
 ## 1.8.2
 - El lomo de las portadas sale también en la pantalla de inicio y en los accesos rápidos al leer. Se quita, como antes, en «Etiquetas y lomo».
 

@@ -22,7 +22,9 @@ local Portadas = {}
 
 local DIR = DataStorage:getDataDir() .. "/cache/kozy"
 local MAX_GUARDADAS = 4000 -- unos 30 MB
-local CAMPOS = { "titulo", "autor", "serie", "serie_num" }
+local CAMPOS = { "titulo", "autor", "serie", "serie_num", "sinopsis" }
+local FORMATO = 2 -- al cambiar lo que se guarda
+local MAX_SINOPSIS = 6000
 
 local function fecha(path)
     return path and lfs.attributes(path, "modification") or 0
@@ -32,13 +34,14 @@ end
 local function clave(file, w, h)
     return DIR .. "/" .. md5(table.concat({
         file, fecha(file), fecha(DocSettings:findCustomCoverFile(file)),
-        fecha(DocSettings:findCustomMetadataFile(file)), w, h }, "|"))
+        fecha(DocSettings:findCustomMetadataFile(file)), w, h, FORMATO }, "|"))
 end
 
 local function escribir(path, datos, bb)
     local out = assert(io.open(path .. ".tmp", "wb"))
     for _, campo in ipairs(CAMPOS) do
-        out:write((tostring(datos[campo] or ""):gsub("[\r\n]+", " ")), "\n")
+        -- Una línea por campo; los párrafos de la sinopsis se marcan para no perderlos.
+        out:write((tostring(datos[campo] or ""):gsub("[\r\n]+", campo == "sinopsis" and "\31" or " ")), "\n")
     end
     if bb then
         local ptr, size = zstd.zstd_compress(ffi.cast("const void *", bb.data), bb.stride * bb.h)
@@ -51,7 +54,7 @@ local function escribir(path, datos, bb)
     os.rename(path .. ".tmp", path)
 end
 
--- Devuelve la ficha { titulo, autor, serie, serie_num, bb } o nil si aún no está.
+-- Devuelve la ficha { titulo, autor, serie, serie_num, sinopsis, bb } o nil si aún no está.
 function Portadas.leer(file, w, h)
     local input = io.open(clave(file, w, h), "rb")
     if not input then return nil end
@@ -61,6 +64,7 @@ function Portadas.leer(file, w, h)
         if valor and valor ~= "" then ficha[campo] = valor end
     end
     ficha.serie_num = tonumber(ficha.serie_num)
+    if ficha.sinopsis then ficha.sinopsis = ficha.sinopsis:gsub("\31", "\n") end
     local ancho, alto, stride = (input:read("*l") or ""):match("^(%d+) (%d+) (%d+)$")
     ancho, alto, stride = tonumber(ancho), tonumber(alto), tonumber(stride)
     if ancho and ancho > 0 then
@@ -96,6 +100,11 @@ local function abrir(file)
         datos.autor = props.authors
         datos.serie = props.series
         datos.serie_num = props.series_index
+        if props.description then
+            local texto = util.htmlToPlainTextIfHtml(props.description):gsub("[\t\31]", "")
+            if #texto > MAX_SINOPSIS then texto = util.fixUtf8(texto:sub(1, MAX_SINOPSIS), "") .. "…" end
+            datos.sinopsis = texto
+        end
     end
     datos.titulo = datos.titulo or Portadas.provisional(file).titulo
     local bien, portada = pcall(BookInfo.getCoverImage, BookInfo, nil, file)
