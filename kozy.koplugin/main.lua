@@ -31,6 +31,7 @@ function KOzy:init()
     self.ui.menu:registerToMainMenu(self)
     if self.ui.document then -- dentro de un libro, solo las barras de lectura
         self.lectura = require("kozy.lectura").poner(self.ui, settings)
+        require("kozy.rapido").poner(self)
         return
     end
     self:addFileButton()
@@ -157,10 +158,11 @@ end
 
 -- Los iconos siguen al Wi-Fi, la luz, el modo noche y el cargador.
 function KOzy:actualizarEstado()
-    if self.pantalla or self.lectura then
+    if self.pantalla or self.lectura or self.rapido then
         UIManager:nextTick(function()
             if self.pantalla then self.pantalla:actualizarEstado() end
             if self.lectura then self.lectura:actualizarEstado() end
+            if self.rapido then self.rapido:recargar() end
         end)
     end
 end
@@ -271,9 +273,25 @@ end
 
 function KOzy:addToMainMenu(menu_items)
     if self.ui.document then
-        menu_items.kozy = self:menuLectura()
-        menu_items.kozy.text = "KOzy: barras de lectura"
-        menu_items.kozy.sorting_hint = "tools"
+        menu_items.kozy = {
+            text = "KOzy (al leer)",
+            sorting_hint = "tools",
+            sub_item_table_func = function()
+                local Atajos = require("kozy.atajos")
+                local items = { self:menuLectura(), {
+                    text = "Accesos rápidos en el menú",
+                    help_text = "La primera pestaña del menú de arriba: el libro y seis accesos. Mantén pulsado uno para cambiarlo.",
+                    checked_func = function() return self.settings:nilOrTrue("rapido") end,
+                    callback = function()
+                        self.settings:saveSetting("rapido", not self.settings:nilOrTrue("rapido"))
+                        self.settings:flush()
+                    end,
+                    separator = true,
+                } }
+                for i = 1, Atajos.total_lectura do items[#items + 1] = Atajos.menu(self, i) end
+                return items
+            end,
+        }
         return
     end
     menu_items.kozy = {
