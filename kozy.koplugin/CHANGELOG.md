@@ -1,5 +1,9 @@
 # Novedades
 
+## 1.9.3
+- Todas las portadas del inicio, la biblioteca y las carpetas tienen el mismo tamaño y conservan su proporción: lo que sobra se recorta a partes iguales.
+- Las portadas se vuelven a preparar una vez.
+
 ## 1.9.2
 - La portada que sale al abrir un libro ya no se deforma: conserva su proporción y solo se recorta lo que sobra.
 - El gesto de abrir KOzy, usado en la biblioteca, dejaba sin respuesta el botón «Biblioteca» del inicio.

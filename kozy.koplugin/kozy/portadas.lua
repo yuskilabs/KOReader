@@ -23,7 +23,7 @@ local Portadas = {}
 local DIR = DataStorage:getDataDir() .. "/cache/kozy"
 local MAX_GUARDADAS = 4000 -- unos 30 MB
 local CAMPOS = { "titulo", "autor", "serie", "serie_num", "sinopsis" }
-local FORMATO = 2 -- al cambiar lo que se guarda
+local FORMATO = 3 -- al cambiar lo que se guarda
 local MAX_SINOPSIS = 6000
 local MAX_COMPLETAS = 20 -- las de pantalla completa pesan más: menos de 1 MB cada una
 
@@ -150,21 +150,7 @@ local function extraer(file, w, h, completa)
     local destino = clave(file, w, h, completa)
     local datos, portada = abrir(file)
     local bb
-    if portada and completa then
-        bb = llenar(portada, w, h)
-    elseif portada then
-        local pw, ph = portada:getWidth(), portada:getHeight()
-        -- Casi todas encajan en el hueco; las muy distintas conservan su forma.
-        local forma = (pw / ph) / (w / h)
-        if forma < 0.88 or forma > 1.14 then
-            local f = math.min(w / pw, h / ph)
-            w, h = math.floor(pw * f + 0.5), math.floor(ph * f + 0.5)
-        end
-        local reducida = require("ui/renderimage"):scaleBlitBuffer(portada, w, h, false)
-        bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
-        bb:blitFrom(reducida, 0, 0, 0, 0, w, h)
-        if reducida ~= portada then reducida:free() end
-    end
+    if portada then bb = llenar(portada, w, h) end
     escribir(destino, datos, bb)
 end
 
