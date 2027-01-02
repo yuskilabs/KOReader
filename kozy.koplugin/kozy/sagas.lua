@@ -64,6 +64,19 @@ local function consultar(sql, a, b)
     return filas
 end
 
+-- Lo que se sabe de un libro: lo apuntado, su fila del índice { _, saga, número }
+-- o lo que diga el nombre del archivo.
+local function mirar(libro, fila, nombre)
+    if libro then return libro[1], libro[2] end
+    if fila then return fila[2], fila[3] end
+    return Sagas.delNombre(nombre)
+end
+
+function Sagas.delNombre(nombre)
+    local serie, num = nombre:match("%[(.-)%s+(%d+%.?%d*)%]")
+    return serie, tonumber(num)
+end
+
 -- Devuelve una función que dice la saga y el número de un libro de esa carpeta.
 function Sagas.deCarpeta(dir)
     local libros, del_indice = abrir(), {}
@@ -72,12 +85,7 @@ function Sagas.deCarpeta(dir)
         del_indice[f[1]] = f
     end
     return function(path, nombre)
-        local libro = libros[path]
-        if libro then return libro[1], libro[2] end
-        local fila = del_indice[nombre]
-        if fila then return fila[2], fila[3] end
-        local serie, num = nombre:match("%[(.-)%s+(%d+%.?%d*)%]")
-        return serie, tonumber(num)
+        return mirar(libros[path], del_indice[nombre], nombre)
     end
 end
 
@@ -95,13 +103,22 @@ function Sagas.libros(dir)
     return libros
 end
 
--- Como deCarpeta, para libros de varias carpetas.
+-- Como deCarpeta, para libros de varias carpetas: a partir de la segunda se lee
+-- el índice entero de una vez, en lugar de abrirlo para cada una.
 local function buscador()
-    local carpetas = {}
+    local primera, de_primera, indice_entero
     return function(path)
         local dir, nombre = path:match("^(.*)/([^/]+)$")
-        carpetas[dir] = carpetas[dir] or Sagas.deCarpeta(dir)
-        return carpetas[dir](path, nombre)
+        if not primera then primera, de_primera = dir, Sagas.deCarpeta(dir) end
+        if dir == primera then return de_primera(path, nombre) end
+        if not indice_entero then
+            indice_entero = {}
+            for _, f in ipairs(consultar(
+                    "SELECT directory || filename, series, series_index FROM bookinfo WHERE series IS NOT NULL AND ? = ?;", 1, 1)) do
+                indice_entero[f[1]] = f
+            end
+        end
+        return mirar(abrir()[path], indice_entero[path], nombre)
     end
 end
 
@@ -131,6 +148,22 @@ function Sagas.ordenar(libros)
         return Letras.antes(a, b)
     end)
     return libros
+end
+
+-- Junta los libros por sagas, en el orden en que aparecen: { { nombre =, libros = }, ... }
+function Sagas.agrupar(libros)
+    local saga, grupos = buscador(), {}
+    for _, libro in ipairs(libros) do
+        local serie = saga(libro.path)
+        if serie then
+            if not grupos[serie] then
+                grupos[serie] = { nombre = serie, libros = {} }
+                grupos[#grupos + 1] = grupos[serie]
+            end
+            table.insert(grupos[serie].libros, libro)
+        end
+    end
+    return grupos
 end
 
 -- Los libros de una saga posteriores a ese número, en orden. Con `dir` mira

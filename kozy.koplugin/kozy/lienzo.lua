@@ -92,9 +92,9 @@ function Lienzo:parrafo(opciones)
     }
 end
 
-function Lienzo:icono(nombre, lado)
+function Lienzo:icono(nombre, lado, alto)
     return ImageWidget:new{
-        file = ICONOS .. nombre .. ".svg", width = lado, height = lado,
+        file = ICONOS .. nombre .. ".svg", width = lado, height = alto or lado,
         alpha = true, original_in_nightmode = false,
     }
 end
@@ -124,19 +124,21 @@ function Lienzo:recuadro(x, y, w, h, fondo, color)
 end
 
 -- La portada apoyada abajo en su hueco; sin portada, el título en un recuadro.
+-- Devuelve dónde ha quedado: x, y, ancho y alto.
 function Lienzo:portada(ficha, x, y, w, h, letra)
     if ficha.bb then
         local bw, bh = ficha.bb:getWidth(), ficha.bb:getHeight()
         local cx, cy = x + math.floor((w - bw) / 2), y + h - bh
         self:poner(ImageWidget:new{ image = ficha.bb, image_disposable = false }, cx, cy)
         self:recuadro(cx, cy, bw, bh)
-        return
+        return cx, cy, bw, bh
     end
     self:recuadro(x, y, w, h, self.BLANCO)
-    if not letra then return end
+    if not letra then return x, y, w, h end
     local borde = self:px(16)
     local titulo = self:parrafo{ ficha.titulo, n = letra, w = w - 2 * borde, h = self:px(200), centro = true }
     self:poner(titulo, x + borde, y + math.floor((h - titulo:getSize().h) / 2))
+    return x, y, w, h
 end
 
 function Lienzo:paintTo(bb, x, y)

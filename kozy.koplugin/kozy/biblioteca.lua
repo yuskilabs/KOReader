@@ -2,6 +2,7 @@
 
 Solo se leen la carpeta en la que estás y las portadas de la página que ves. ]]
 
+local Blitbuffer = require("ffi/blitbuffer")
 local Device = require("device")
 local DocumentRegistry = require("document/documentregistry")
 local Geom = require("ui/geometry")
@@ -15,12 +16,14 @@ local Cola = require("kozy.cola")
 local Datos = require("kozy.datos")
 local Letras = require("kozy.letras")
 local Lienzo = require("kozy.lienzo")
+local Lomo = require("kozy.lomo")
 local Panel = require("kozy.panel")
 local Portadas = require("kozy.portadas")
 local Rejilla = require("kozy.rejilla")
 local Sagas = require("kozy.sagas")
 
 local MAX_ULTIMOS = 60
+local SOMBRA_OSCURA, SOMBRA_CLARA = Blitbuffer.Color8(0x8C), Blitbuffer.Color8(0xCF)
 local ORDENES = {
     { "nombre", "Por nombre", "nombre" },
     { "saga", "Por saga y número", "ordenar" },
@@ -28,9 +31,11 @@ local ORDENES = {
 }
 
 local FILTROS = {
+    { "carpetas", "Autores", "carpeta" }, -- tus carpetas, tal como están
+    { "sagas", "Sagas", "colecciones" },
+    { "medias", "A medias", "marcador" },
     { "todos", "Todos", "biblioteca" },
     { "nuevo", "Sin empezar", "libro" },
-    { "medias", "A medias", "marcador" },
     { "terminado", "Terminados", "hecho" },
 }
 -- Se olvida al reiniciar, para que nunca parezca que faltan libros.
@@ -39,6 +44,11 @@ local filtro = FILTROS[1]
 local Biblioteca = Lienzo:extend{
     name = "kozy_biblioteca",
     covers_fullscreen = true,
+    ASPECTO = { -- ajuste, nombre y dibujo; todos puestos mientras no los quites
+        { "etiqueta_saga", "Número en la saga", "marcador" },
+        { "etiqueta_libros", "Libros de la carpeta", "carpeta" },
+        { "lomo", "Lomo", "libro" },
+    },
 }
 
 function Biblioteca:init()
@@ -90,38 +100,52 @@ local function listar(ruta)
     return ordenar(carpetas), ordenar(libros)
 end
 
--- Los cuatro primeros libros de una carpeta, entrando en las sagas si hace falta.
-local function asomarse(carpeta)
-    if carpeta.muestra then return end
-    local carpetas, libros = listar(carpeta.path)
-    carpeta.muestra = {}
-    local function tomar(lista)
-        for _, libro in ipairs(lista) do
-            if #carpeta.muestra >= 4 then return end
-            carpeta.muestra[#carpeta.muestra + 1] = libro.path
+--[[ Cuántos libros hay en una carpeta, con sus subcarpetas, y cuál es el primero.
+Solo se leen los nombres: lo que tiene extensión de libro se da por libro. Si no
+hace falta la cuenta, basta con encontrar el primero. ]]
+local function asomarse(ruta, contar, nivel)
+    nivel = nivel or 1
+    local ok, iter, obj = pcall(lfs.dir, ruta)
+    if not ok or nivel > 8 then return 0 end
+    local n, primero, carpetas = 0, nil, {}
+    for name in iter, obj do
+        if visible(name) then
+            if DocumentRegistry:hasProvider(name) then
+                n = n + 1
+                local libro = { nombre = name }
+                if not primero or Letras.antes(libro, primero) then primero = libro end
+            elseif lfs.attributes(ruta .. "/" .. name, "mode") == "directory" then
+                carpetas[#carpetas + 1] = { nombre = name }
+            end
         end
     end
-    tomar(libros)
-    for _, sub in ipairs(carpetas) do
-        if #carpeta.muestra >= 4 then break end
-        local _, dentro = listar(sub.path)
-        tomar(dentro)
+    primero = primero and ruta .. "/" .. primero.nombre
+    if primero and not contar then return n, primero end
+    for _, sub in ipairs(ordenar(carpetas)) do
+        local suyos, suyo = asomarse(ruta .. "/" .. sub.nombre, contar, nivel + 1)
+        n = n + suyos
+        primero = primero or suyo
+        if primero and not contar then break end
     end
+    return n, primero
 end
 
 function Biblioteca:entrar(ruta, desde, pagina)
     self.ruta = ruta
     self.orden_libros = self.plugin.settings:readSetting("orden") or "nombre"
-    if self.orden_libros == "ultimos" or filtro[1] ~= "todos" then
+    if self.orden_libros == "ultimos" or filtro[1] ~= "carpetas" then
         -- Sin carpetas: todos los de dentro que cumplan el filtro, lo nuevo primero.
         self.items = {}
+        local vale = { carpetas = true, sagas = true, todos = true }
         for _, libro in ipairs(Cola.ultimos(ruta)) do
-            if filtro[1] == "todos" and #self.items >= MAX_ULTIMOS then break end
-            if filtro[1] == "todos" or Datos.lectura(libro[1]) == filtro[1] then
+            if filtro[1] == "carpetas" and #self.items >= MAX_ULTIMOS then break end
+            if vale[filtro[1]] or Datos.lectura(libro[1]) == filtro[1] then
                 self.items[#self.items + 1] = { path = libro[1], nombre = libro[1]:match("([^/]+)$") }
             end
         end
-        if self.orden_libros == "saga" then
+        if filtro[1] == "sagas" then
+            self:ponerSagas()
+        elseif self.orden_libros == "saga" then
             Sagas.ordenar(self.items)
         elseif self.orden_libros == "nombre" then
             ordenar(self.items)
@@ -134,9 +158,32 @@ function Biblioteca:entrar(ruta, desde, pagina)
     end
     self.pagina = math.max(1, math.min(pagina or 1, math.ceil(#self.items / (self.rejilla.columnas * self.rejilla.filas))))
     for i, item in ipairs(self.items) do -- al subir, vuelve a la página donde estabas
-        if item.path == desde then self.pagina = math.ceil(i / (self.rejilla.columnas * self.rejilla.filas)) end
+        if desde and (item.path or item.nombre) == desde then self.pagina = math.ceil(i / (self.rejilla.columnas * self.rejilla.filas)) end
     end
     self:mostrar()
+end
+
+-- Las sagas, como si fueran carpetas; o los libros de la que has abierto, por su número.
+function Biblioteca:ponerSagas()
+    local grupos = Sagas.agrupar(self.items)
+    for _, grupo in ipairs(grupos) do
+        if grupo.nombre == self.saga then
+            self.items = Sagas.ordenar(grupo.libros)
+            return
+        end
+    end
+    self.saga = nil
+    self.items = grupos
+    for _, grupo in ipairs(grupos) do
+        grupo.carpeta = true
+        Sagas.ordenar(grupo.libros)
+    end
+    if self.orden_libros ~= "ultimos" then ordenar(self.items) end
+end
+
+function Biblioteca:abrirSaga(nombre)
+    self.saga = nombre
+    self:entrar(self.ruta)
 end
 
 function Biblioteca:mostrar()
@@ -152,7 +199,7 @@ end
 function Biblioteca:recolocar()
     local nueva = self.saga_nueva
     self.saga_nueva = nil
-    if not nueva or self.orden_libros ~= "saga" then return false end
+    if not nueva or (self.orden_libros ~= "saga" and filtro[1] ~= "sagas") then return false end
     self:recargar()
     return true
 end
@@ -163,6 +210,7 @@ function Biblioteca:ficha(file, w, h)
     if not ficha then
         ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
         ficha.file, ficha.w, ficha.h = file, w, h
+        if ficha.bb and self.plugin.settings:nilOrTrue("lomo") then Lomo.poner(ficha.bb) end
         if not ficha.provisional and Sagas.apuntar(file, ficha.serie, ficha.serie_num) then self.saga_nueva = true end
         self.fichas[id] = ficha
         self.orden[#self.orden + 1] = ficha
@@ -173,7 +221,7 @@ end
 function Biblioteca:componer()
     local m = self:px(56)
     local y = self:px(30)
-    local en_raiz = self.ruta == self.raiz
+    local en_raiz = self.ruta == self.raiz and not self.saga
     local lado = self:px(56)
     -- Los mandos, a la izquierda y abajo: arriba a la derecha falla el táctil del Voyage.
     self:poner(self:icono(self.marcados and "cerrar" or "casa", lado), m, y)
@@ -186,10 +234,10 @@ function Biblioteca:componer()
         self:zona(x - self:px(16), 0, lado + self:px(32), self:px(110), function() self:subir() end)
         x = x + lado + self:px(28)
     end
-    local nombre = en_raiz and "Biblioteca" or self.ruta:match("([^/]+)$")
+    local nombre = en_raiz and "Biblioteca" or self.saga or self.ruta:match("([^/]+)$")
     if self.marcados then
         nombre = "Elige libros para la cola"
-    elseif filtro[1] ~= "todos" then
+    elseif filtro ~= FILTROS[1] and not self.saga then
         nombre = nombre .. ": " .. filtro[2]:lower()
     end
     local titulo = self:texto{ nombre, letra = "tfont", n = 42, negrita = true, w = self.ancho - m - x }
@@ -212,7 +260,9 @@ function Biblioteca:componer()
         end
     end
     if #self.items == 0 then
-        self:poner(self:texto{ filtro[1] == "todos" and "Esta carpeta está vacía." or "Aquí no hay ninguno.", n = 32, color = self.GRIS }, m, self:px(160))
+        local aviso = filtro[1] == "carpetas" and "Esta carpeta está vacía."
+            or filtro[1] == "sagas" and "Aún no se conoce ninguna saga. Se buscan con «Preparar todas las portadas», en el menú de KOzy." or "Aquí no hay ninguno."
+        self:poner(self:parrafo{ aviso, n = 32, color = self.GRIS, w = self.ancho - 2 * m }, m, self:px(160))
     end
     self:pie(self:px(1362))
 end
@@ -223,7 +273,15 @@ end
 
 function Biblioteca:libro(item, x, y, w, h)
     local ficha = self:ficha(item.path, w, h)
-    self:portada(ficha, x, y, w, h, 24)
+    local cx, cy = self:portada(ficha, x, y, w, h, 24)
+    if self.plugin.settings:nilOrTrue("etiqueta_saga") then
+        local num = ficha.serie_num
+        if not ficha.serie then num = select(2, Sagas.delNombre(item.nombre)) end
+        if num then
+            local f = self:escala(w)
+            self:etiqueta("etiqueta_saga", num, cx + self:px(24 * f), cy, self:px(40 * f), self:px(52 * f), self:px(41 * f))
+        end
+    end
     self:lectura(item.path, x, y, w, h)
     local puesto = self.marcados and util.arrayContains(self.marcados, item.path)
     if puesto then self:numero(puesto, x, y, w, h) end
@@ -257,12 +315,9 @@ function Biblioteca:lectura(file, x, y, w, h)
     end
 end
 
--- Tamaño de cada portada en el mosaico de una carpeta con n libros a la vista.
-local function tallaMosaico(px, n, w, h)
-    local iw, ih = w - 2 * px(12), h - 2 * px(12)
-    if n == 1 then return iw, ih end
-    if n == 2 then return math.floor(iw * 0.64), math.floor(ih * 0.64) end
-    return math.floor((iw - px(9)) / 2), math.floor((ih - px(9)) / 2)
+-- La portada de una carpeta deja sitio a las dos sombras de detrás.
+local function tallaCarpeta(px, w, h)
+    return w - 2 * px(12), h - 2 * px(12)
 end
 
 -- Todas las portadas que se pueden llegar a ver: { { file =, w =, h =, saga = }, ... }
@@ -271,11 +326,12 @@ function Biblioteca.portadas(raiz, settings)
     local px = Lienzo.medida
     local r = Rejilla.biblioteca(settings)
     local w, h = px(r.w), px(r.h)
+    local cw, ch = tallaCarpeta(px, w, h)
     local archivos, tallas = {}, {}
     local function pedir(file, pw, ph)
         if not tallas[file] then
             tallas[file] = {}
-            archivos[#archivos + 1] = file
+            archivos[#archivos + 1] = { path = file, nombre = file:match("([^/]+)$") }
         end
         tallas[file][pw .. "x" .. ph] = { file = file, w = pw, h = ph, saga = pw == w }
     end
@@ -283,49 +339,75 @@ function Biblioteca.portadas(raiz, settings)
         local carpetas, libros = listar(ruta)
         for _, libro in ipairs(libros) do pedir(libro.path, w, h) end
         for _, carpeta in ipairs(carpetas) do
-            asomarse(carpeta)
-            local pw, ph = tallaMosaico(px, #carpeta.muestra, w, h)
-            for _, file in ipairs(carpeta.muestra) do pedir(file, pw, ph) end
+            local _, primero = asomarse(carpeta.path)
+            if primero then pedir(primero, cw, ch) end
             recorrer(carpeta.path)
         end
     end
     recorrer(ffiUtil.realpath(raiz))
+    for _, grupo in ipairs(Sagas.agrupar(archivos)) do
+        pedir(Sagas.ordenar(grupo.libros)[1].path, cw, ch)
+    end
     local pedidos = {}
-    for _, file in ipairs(archivos) do
-        for _, p in pairs(tallas[file]) do pedidos[#pedidos + 1] = p end
+    for _, libro in ipairs(archivos) do
+        for _, p in pairs(tallas[libro.path]) do pedidos[#pedidos + 1] = p end
     end
     return pedidos
 end
 
--- Una portada, dos en diagonal, tres o cuatro en cuadrícula.
+-- La portada de su primer libro, con dos sombras detrás. Una saga se ve igual.
 function Biblioteca:carpeta(item, x, y, w, h)
-    asomarse(item)
-    self:caja(x, y, w, h, self.FONDO)
-    self:caja(x, y, w, h, self.GRIS, true)
-    local n = #item.muestra
-    local borde, hueco = self:px(12), self:px(9)
-    local iw, ih = w - 2 * borde, h - 2 * borde
-    local pw, ph = tallaMosaico(function(v) return self:px(v) end, n, w, h)
-    local sitios
-    if n == 0 then
-        local lado = self:px(72)
-        self:poner(self:icono("carpeta", lado), x + (w - lado) / 2, y + (h - lado) / 2)
-    elseif n == 1 then
-        sitios = { { 0, 0 } }
-    elseif n == 2 then
-        sitios = { { 0, 0 }, { iw - pw, ih - ph } }
-    else
-        sitios = { { 0, 0 }, { pw + hueco, 0 }, { 0, ph + hueco }, { pw + hueco, ph + hueco } }
-        if n == 3 then sitios[3] = { math.floor((iw - pw) / 2), ph + hueco } end
+    local con_numero = self.plugin.settings:nilOrTrue("etiqueta_libros")
+    if not item.mirada then
+        item.mirada = true
+        if item.libros then
+            item.n, item.primero = #item.libros, item.libros[1].path
+        else
+            item.n, item.primero = asomarse(item.path, con_numero)
+        end
     end
-    for i, file in ipairs(item.muestra) do
-        local sx, sy = x + borde + sitios[i][1], y + borde + sitios[i][2]
-        self:portada(self:ficha(file, pw, ph), sx, sy, pw, ph, n <= 2 and 20 or nil)
+    local pw, ph = tallaCarpeta(Lienzo.medida, w, h)
+    local cx, cy, cw, ch
+    if item.primero then
+        cx, cy, cw, ch = self:portada(self:ficha(item.primero, pw, ph), x, y, pw, ph, 20)
+    else
+        cx, cy, cw, ch = x, y, pw, ph
+        self:recuadro(cx, cy, cw, ch, self.BLANCO)
+        local lado = self:px(72)
+        self:poner(self:icono("carpeta", lado), cx + (cw - lado) / 2, cy + (ch - lado) / 2)
+    end
+    local d = self:px(12)
+    self:caja(cx + 2 * d, cy + 2 * d, cw, ch, SOMBRA_CLARA)
+    self:caja(cx + d, cy + d, cw, ch, SOMBRA_OSCURA)
+    if con_numero and item.n > 0 then
+        local f = self:escala(w)
+        local lado, aire = self:px(50 * f), self:px(7 * f)
+        self:etiqueta("etiqueta_libros", item.n, cx + cw - lado - aire, cy + aire, lado, lado, lado)
     end
     self:nombre(item.nombre, x, y + h + self:px(6), w, true, 66)
     self:zona(x, y, w, h + self:px(72),
-        function() self:entrar(item.path) end,
-        function() self.ui.file_chooser:showFileDialog({ path = item.path, text = item.nombre .. "/" }) end)
+        function()
+            if item.libros then self:abrirSaga(item.nombre) else self:entrar(item.path) end
+        end,
+        not item.libros and function()
+            self.ui.file_chooser:showFileDialog({ path = item.path, text = item.nombre .. "/" })
+        end)
+end
+
+-- Las etiquetas encogen con las portadas, sin dejar de leerse.
+function Biblioteca:escala(w)
+    return math.max(0.72, math.min(1.2, w / self:px(219)))
+end
+
+-- Un número centrado en la parte alta (`hueco`) de su dibujo.
+function Biblioteca:etiqueta(dibujo, numero, x, y, w, h, hueco)
+    self:poner(self:icono(dibujo, w, h), x, y)
+    local s = tostring(numero)
+    local n = w / self.u * (#s <= 2 and 0.52 or #s == 3 and 0.42 or 0.33)
+    if dibujo == "etiqueta_saga" and #s <= 2 then n = n * 1.15 end
+    local texto = self:texto{ s, n = n, negrita = true }
+    local tam = texto:getSize()
+    self:poner(texto, x + (w - tam.w) / 2, y + (hueco - tam.h) / 2)
 end
 
 function Biblioteca:elegirOrden()
@@ -338,7 +420,28 @@ function Biblioteca:elegirOrden()
         end }
     end
     items[#items + 1] = { icono = "rejilla", texto = "Columnas y filas", tocar = function() self:elegirRejilla() end }
-    Panel.abrir{ titulo = "Ordenar la biblioteca", items = items }
+    items[#items + 1] = { icono = "dibujo", texto = "Etiquetas y lomo", tocar = function() self:elegirAspecto() end }
+    Panel.abrir{ titulo = "Ordenar la biblioteca", columnas = 3, items = items }
+end
+
+-- Se queda abierto, para ver cómo van quedando las portadas de detrás.
+function Biblioteca:elegirAspecto()
+    local settings, items = self.plugin.settings, {}
+    for i, a in ipairs(Biblioteca.ASPECTO) do
+        items[i] = { icono = a[3], texto = a[2], actual = settings:nilOrTrue(a[1]), tocar = function()
+            self:cambiarAspecto(a[1])
+            self:elegirAspecto()
+        end }
+    end
+    Panel.abrir{ titulo = "Qué llevan las portadas", columnas = 3, items = items }
+end
+
+function Biblioteca:cambiarAspecto(ajuste)
+    local settings = self.plugin.settings
+    settings:saveSetting(ajuste, not settings:nilOrTrue(ajuste))
+    settings:flush()
+    for _, item in ipairs(self.items) do item.mirada = nil end
+    self:mostrar()
 end
 
 function Biblioteca:elegirRejilla()
@@ -356,11 +459,14 @@ function Biblioteca:elegirFiltro()
     local items = {}
     for i, f in ipairs(FILTROS) do
         items[i] = { icono = f[3], texto = f[2], actual = f == filtro, tocar = function()
-            filtro = f
-            self:entrar(self.ruta)
+            local repetido = f == filtro and not self.saga
+            filtro, self.saga = f, nil
+            -- Cada vista es de la carpeta en la que estás. Si ya la tenías, de toda la biblioteca.
+            self:entrar(repetido and self.ruta ~= self.raiz and self.raiz or self.ruta)
+            if f[1] == "sagas" and #self.items == 0 and self.ruta ~= self.raiz then self:entrar(self.raiz) end
         end }
     end
-    Panel.abrir{ titulo = "Qué libros ver", items = items }
+    Panel.abrir{ titulo = "Qué ver", columnas = 3, items = items }
 end
 
 -- Elegir varios libros para la cola ---------------------------------------------
@@ -430,7 +536,7 @@ function Biblioteca:mandos(y)
     end
     local mandos = {
         { "ordenar", self.elegirOrden },
-        { filtro[1] == "todos" and "filtro" or "filtro_si", self.elegirFiltro },
+        { filtro == FILTROS[1] and "filtro" or "filtro_si", self.elegirFiltro },
         { "elegir", function() self:elegir(true) end },
     }
     local paso = self:px(92)
@@ -502,6 +608,11 @@ function Biblioteca:onPasarPagina(d)
 end
 
 function Biblioteca:subir()
+    if self.saga then
+        local desde = self.saga
+        self.saga = nil
+        return self:entrar(self.ruta, desde)
+    end
     self:entrar(self.ruta:match("^(.*)/[^/]+$"), self.ruta)
 end
 

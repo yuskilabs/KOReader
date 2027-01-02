@@ -202,6 +202,23 @@ function KOzy:anadirLote(files)
     self:avisar(n == 0 and "Ya estaban en la cola" or n == 1 and "1 libro añadido a la cola" or n .. " libros añadidos a la cola")
 end
 
+function KOzy:menuAspecto()
+    local Biblioteca = require("kozy.biblioteca")
+    local items = {}
+    for i, a in ipairs(Biblioteca.ASPECTO) do
+        items[i] = {
+            text = a[2],
+            checked_func = function() return self.settings:nilOrTrue(a[1]) end,
+            callback = function()
+                if self.biblioteca then return self.biblioteca:cambiarAspecto(a[1]) end
+                self.settings:saveSetting(a[1], not self.settings:nilOrTrue(a[1]))
+                self.settings:flush()
+            end,
+        }
+    end
+    return { text = "Etiquetas y lomo de las portadas", sub_item_table = items }
+end
+
 -- Botón al mantener pulsada una carpeta: sus libros, a la cola.
 function KOzy:folderButton(dir)
     local Cola = require("kozy.cola")
@@ -337,6 +354,7 @@ function KOzy:addToMainMenu(menu_items)
                         end)
                     end,
                 },
+                self:menuAspecto(),
                 {
                     text_func = function() return "Libros a la vista en la cola: " .. Rejilla.cola(self.settings).columnas end,
                     keep_menu_open = true,
