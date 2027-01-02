@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.8.1
+- Esquinas ligeramente redondeadas en portadas, sombras de las carpetas, botones, paneles y barras, a juego con los iconos.
+
 ## 1.8.0
 - Nuevo aspecto de la biblioteca: las carpetas enseñan la portada de su primer libro con dos sombras detrás, y todas las portadas llevan lomo.
 - Etiquetas: el número en la saga, en los libros; y cuántos libros hay, contando las subcarpetas, en las carpetas. Se quitan por separado, igual que el lomo, en «Etiquetas y lomo» (icono de ordenar o menú de KOzy).
