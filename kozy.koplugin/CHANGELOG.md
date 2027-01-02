@@ -1,5 +1,9 @@
 # Novedades
 
+## 1.9.1
+- Al abrir un libro sale su portada a pantalla completa, sin bordes, en lugar del aviso «Abriendo archivo…». No añade espera ni refrescos. Se puede quitar en el menú de KOzy.
+- Al abrir un libro se deja de preparar portadas en ese momento, para que no lo frene.
+
 ## 1.9.0
 - Dos toques para abrir un libro de la cola o de la biblioteca: el primero lo marca y enseña su información; el segundo lo abre. Si tocas fuera, se quita la marca. El libro actual sigue abriéndose con un toque.
 - Sinopsis en el inicio y en la ficha de la biblioteca. Tócala para leerla entera.

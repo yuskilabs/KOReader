@@ -147,7 +147,10 @@ function KOzy:openBook(file)
 end
 
 -- Si algo abre un libro o cambia de carpeta, la pantalla se aparta.
-function KOzy:onShowingReader() self:hide() end
+function KOzy:onShowingReader()
+    self:hide()
+    require("kozy.apertura")(self.settings)
+end
 function KOzy:onCloseWidget()
     self.lectura = nil
     self:hide()
@@ -356,6 +359,15 @@ function KOzy:addToMainMenu(menu_items)
                     end,
                 },
                 self:menuAspecto(),
+                {
+                    text = "Portada a pantalla completa al abrir un libro",
+                    help_text = "Sale mientras KOReader abre el libro, en lugar del aviso «Abriendo archivo». No tarda más.",
+                    checked_func = function() return self.settings:nilOrTrue("portada_al_abrir") end,
+                    callback = function()
+                        self.settings:saveSetting("portada_al_abrir", not self.settings:nilOrTrue("portada_al_abrir"))
+                        self.settings:flush()
+                    end,
+                },
                 {
                     text_func = function() return "Libros a la vista en la cola: " .. Rejilla.cola(self.settings).columnas end,
                     keep_menu_open = true,

@@ -283,6 +283,11 @@ function Biblioteca:tocar(file)
     self:componer()
     apuntar()
     for _, sitio in ipairs(cambios) do UIManager:setDirty(self, "ui", sitio) end
+    if not file or not self.plugin.settings:nilOrTrue("portada_al_abrir") then return end
+    -- Mientras lees su ficha, se prepara la portada que saldrá al abrirlo.
+    local function vigente() return not self.cerrada and self.tocado == file end
+    UIManager:scheduleIn(0.3, Portadas.preparar,
+        { { file = file, w = self.ancho, h = self.alto, completa = true } }, function() end, vigente)
 end
 
 -- La ficha va abajo o, si ahí taparía el libro, arriba.

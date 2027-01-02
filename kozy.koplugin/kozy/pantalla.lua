@@ -134,9 +134,18 @@ function Pantalla:pedirPortadas()
     end
     if self.actual then pedir(self.actual.file) end
     for _, item in ipairs(self.cola) do pedir(item.file) end
+    -- La del actual a pantalla completa, para cuando lo abras.
+    local completas = self.settings:nilOrTrue("portada_al_abrir")
+    local function pedirCompleta(file)
+        if completas then
+            pedidos[#pedidos + 1] = { file = file, w = self.ancho, h = self.alto, completa = true, grande = true }
+        end
+    end
+    if self.actual then pedirCompleta(self.actual.file) end
     -- Y las grandes de la cola, para cuando toques una.
     for _, item in ipairs(self.cola) do
         pedidos[#pedidos + 1] = { file = item.file, w = self.medidas.actual_w, h = self.medidas.actual_h, grande = true }
+        pedirCompleta(item.file)
     end
     Portadas.preparar(pedidos, function(pedido)
         if pedido.grande then return end
