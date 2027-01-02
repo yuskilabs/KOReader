@@ -70,7 +70,8 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 
 ### Qué hace
 
-- Enseña el libro que lees, lo que te queda y tus estadísticas de la semana.
+- Enseña el libro que lees, su sinopsis, lo que te queda y tus estadísticas de la semana. Toca la sinopsis para leerla entera.
+- Para evitar toques accidentales, los libros de la cola y de la biblioteca se abren con dos toques: el primero enseña su información. El que estás leyendo se abre con uno.
 - Pone en cola los siguientes (cuatro o los que quieras, de 2 a 6): los que elijas y, en los huecos, el siguiente de la saga y lo último añadido.
 - Abre una biblioteca con los libros y las carpetas, y el nombre debajo. Cada carpeta lleva dos sombras detrás y cuántos libros tiene; cada libro, su número en la saga. Los libros terminados llevan una marca y los empezados, una barra de avance.
 - Calcula cuándo acabarás el libro y, al terminarlo, te propone el siguiente de la saga o de tu cola.
@@ -82,7 +83,7 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 - Al leer, la primera pestaña del menú de arriba enseña el libro y seis accesos rápidos, que también se pueden cambiar.
 - La biblioteca tiene 4 columnas y 3 filas, y se pueden cambiar. Las etiquetas y el lomo de las portadas se pueden quitar.
 - Deja elegir la red Wi-Fi, aunque el Kindle ya esté conectado a otra.
-- Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
+- Tiene una barra con la biblioteca y cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
 - Los iconos de Wi-Fi, luz, modo noche y batería muestran su estado.
 
 ### Instalación

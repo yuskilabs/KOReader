@@ -187,6 +187,7 @@ function Biblioteca:abrirSaga(nombre)
 end
 
 function Biblioteca:mostrar()
+    self.tocado = nil
     self:vaciar()
     self:soltarPortadas()
     self:componer()
@@ -219,6 +220,7 @@ function Biblioteca:ficha(file, w, h)
 end
 
 function Biblioteca:componer()
+    self.sitio_tocado, self.sitio_ficha, self.ficha_tocada = nil, nil, nil
     local m = self:px(56)
     local y = self:px(30)
     local en_raiz = self.ruta == self.raiz and not self.saga
@@ -265,6 +267,68 @@ function Biblioteca:componer()
         self:poner(self:parrafo{ aviso, n = 32, color = self.GRIS, w = self.ancho - 2 * m }, m, self:px(160))
     end
     self:pie(self:px(1362))
+    if self.tocado then self:fichaTocada() end
+end
+
+-- Dos toques para abrir un libro: el primero lo marca y enseña su ficha.
+function Biblioteca:tocar(file)
+    local cambios = {}
+    local function apuntar()
+        cambios[#cambios + 1] = self.sitio_tocado
+        cambios[#cambios + 1] = self.sitio_ficha
+    end
+    apuntar()
+    self.tocado = file
+    self:vaciar()
+    self:componer()
+    apuntar()
+    for _, sitio in ipairs(cambios) do UIManager:setDirty(self, "ui", sitio) end
+end
+
+-- La ficha va abajo o, si ahí taparía el libro, arriba.
+function Biblioteca:fichaTocada()
+    local ficha, libro = self.ficha_tocada, self.sitio_tocado
+    if not ficha then return end
+    local m, borde = self:px(40), self:px(30)
+    local x, w = m + borde, self.ancho - 2 * m - 2 * borde
+    local linea = { ficha.autor or "" }
+    if ficha.serie then linea[2] = ficha.serie .. (ficha.serie_num and string.format(" %g", ficha.serie_num) or "") end
+    local titulo = self:texto{ ficha.titulo, letra = "tfont", n = 38, negrita = true, w = w }
+    local autor = self:texto{ table.concat(linea, linea[1] ~= "" and " · " or ""), n = 27, w = w }
+    local sinopsis = ficha.sinopsis
+        and self:parrafo{ ficha.sinopsis, n = 25, w = w, h = self:px(128), linea = 0.22, color = self.GRIS }
+    local hueco = self:px(12)
+    local alto_sinopsis = sinopsis and sinopsis:getSize().h + hueco or 0
+    local h = 2 * self:px(24) + titulo:getSize().h + autor:getSize().h + hueco + alto_sinopsis + self:px(40)
+    local y = self.alto - h - self:px(124)
+    if libro.y + libro.h > y then y = self:px(112) end
+    self.sitio_ficha = Geom:new{ x = m, y = y, w = self.ancho - 2 * m, h = h }
+    self:recuadro(m, y, self.ancho - 2 * m, h, self.BLANCO, self.NEGRO)
+    local zonas = { { m, y, self.ancho - 2 * m, h, function() self.plugin:openBook(self.tocado) end } }
+    local ty = y + self:px(24)
+    ty = ty + self:poner(titulo, x, ty).h
+    ty = ty + self:poner(autor, x, ty).h + hueco
+    if sinopsis then
+        self:poner(sinopsis, x, ty)
+        table.insert(zonas, 1, { m, ty, self.ancho - 2 * m, alto_sinopsis, function() self:verSinopsis(ficha) end })
+    end
+    local pie = y + h - self:px(24) - self:px(34)
+    self:poner(self:texto{ Datos.resumen(self.tocado), n = 26 }, x, pie)
+    local aviso = self:texto{ "Toca otra vez para abrirlo", n = 26, negrita = true }
+    self:poner(aviso, x + w - aviso:getSize().w, pie)
+    -- Por delante de lo que tapa.
+    for i, zona in ipairs(zonas) do
+        self:zona(unpack(zona))
+        table.insert(self.zonas, i, table.remove(self.zonas))
+    end
+end
+
+-- Tocar donde no hay nada quita la marca.
+function Biblioteca:onTocar(arg, ges)
+    if Lienzo.onTocar(self, arg, ges) then return true end
+    if not self.tocado or ges.pos.y < self:px(100) then return false end
+    self:tocar(nil)
+    return true
 end
 
 function Biblioteca:nombre(texto, x, y, w, negrita, h)
@@ -279,17 +343,24 @@ function Biblioteca:libro(item, x, y, w, h)
         if puesto then self:numero(puesto, ...) end
     end)
     if puesto then self:recuadro(cx, cy, cw, ch, nil, self.NEGRO, self:px(6)) end
-    if not puesto and self.plugin.settings:nilOrTrue("etiqueta_saga") then
-        local num = ficha.serie_num
-        if not ficha.serie then num = select(2, Sagas.delNombre(item.nombre)) end
-        if num then
-            local f = self:escala(w)
-            self:etiqueta("etiqueta_saga", num, cx + self:px(24 * f), cy, self:px(40 * f), self:px(52 * f), self:px(41 * f))
-        end
+    if not puesto then self:etiquetaSaga(ficha, self.plugin.settings, cx, cy, w) end
+    local tocado = self.tocado == item.path
+    if tocado then
+        self:recuadro(cx, cy, cw, ch, nil, self.NEGRO, self:px(6))
+        self.sitio_tocado = Geom:new{ x = x, y = y, w = w, h = h }
+        self.ficha_tocada = ficha
     end
     self:nombre(ficha.titulo, x, y + h + self:px(6), w, false, 66)
     self:zona(x, y, w, h + self:px(72),
-        function() if self.marcados then self:marcar(item.path) else self.plugin:openBook(item.path) end end,
+        function()
+            if self.marcados then
+                self:marcar(item.path)
+            elseif tocado then
+                self.plugin:openBook(item.path)
+            else
+                self:tocar(item.path)
+            end
+        end,
         function() self.ui.file_chooser:showFileDialog({ path = item.path, is_file = true, text = item.nombre }) end)
 end
 
@@ -396,22 +467,6 @@ function Biblioteca:carpeta(item, x, y, w, h)
         end)
 end
 
--- Las etiquetas encogen con las portadas, sin dejar de leerse.
-function Biblioteca:escala(w)
-    return math.max(0.72, math.min(1.2, w / self:px(219)))
-end
-
--- Un número centrado en la parte alta (`hueco`) de su dibujo.
-function Biblioteca:etiqueta(dibujo, numero, x, y, w, h, hueco)
-    self:poner(self:icono(dibujo, w, h), x, y)
-    local s = tostring(numero)
-    local n = w / self.u * (#s <= 2 and 0.52 or #s == 3 and 0.42 or 0.33)
-    if dibujo == "etiqueta_saga" and #s <= 2 then n = n * 1.15 end
-    local texto = self:texto{ s, n = n, negrita = true }
-    local tam = texto:getSize()
-    self:poner(texto, x + (w - tam.w) / 2, y + (hueco - tam.h) / 2)
-end
-
 function Biblioteca:elegirOrden()
     local items = {}
     for i, orden in ipairs(ORDENES) do
@@ -474,7 +529,7 @@ end
 -- Elegir varios libros para la cola ---------------------------------------------
 
 function Biblioteca:elegir(si)
-    self.marcados = si and {} or nil
+    self.marcados, self.tocado = si and {} or nil, nil
     self:repintar()
 end
 

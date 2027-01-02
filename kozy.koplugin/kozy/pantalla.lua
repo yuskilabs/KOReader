@@ -44,7 +44,7 @@ function Pantalla:consultar()
     local cola = Rejilla.cola(self.settings)
     self.medidas = {
         margen = self:px(56),
-        actual_w = self:px(330), actual_h = self:px(495),
+        actual_w = self:px(384), actual_h = self:px(576),
         cola_n = cola.columnas, cola_w = self:px(cola.w), cola_h = self:px(cola.h), cola_baja = self:px(cola.baja),
     }
     local m = self.medidas
@@ -58,7 +58,60 @@ function Pantalla:consultar()
             terminado = Datos.terminado(self.actual.estado, self.actual.avance) }
     end
     self.cola, self.elegidos = Cola.montar(self.settings, saga)
-    for _, item in ipairs(self.cola) do self:ficha(item.file, m.cola_w, m.cola_h) end
+    local sigue = false
+    for _, item in ipairs(self.cola) do
+        self:ficha(item.file, m.cola_w, m.cola_h)
+        sigue = sigue or item.file == self.elegido
+    end
+    if sigue then self:cargarElegido() else self.elegido = nil end
+end
+
+-- La portada grande del libro de la cola que has tocado. Si aún no está hecha,
+-- se amplía la pequeña.
+function Pantalla:cargarElegido()
+    local m, pequena = self.medidas, self.fichas[self.elegido]
+    local ficha = Portadas.leer(self.elegido, m.actual_w, m.actual_h)
+    if not ficha then
+        ficha = {}
+        for k, v in pairs(pequena) do ficha[k] = v end
+        ficha.bb = nil
+        if pequena.bb then
+            local f = m.actual_w / m.cola_w
+            ficha.bb = pequena.bb:scale(math.floor(pequena.bb:getWidth() * f), math.floor(pequena.bb:getHeight() * f))
+        end
+    else
+        Lomo.poner(ficha, self.settings)
+    end
+    ficha.file = self.elegido
+    self.grande = ficha
+end
+
+function Pantalla:soltarElegido()
+    if self.grande and self.grande.bb then self.grande.bb:free() end
+    self.grande = nil
+end
+
+-- Dos toques para abrir uno de la cola: el primero enseña arriba su información.
+function Pantalla:elegir(file)
+    local antes = self.elegido
+    self:vaciar()
+    self:soltarElegido()
+    self.elegido = file
+    if file then self:cargarElegido() end
+    self:componer()
+    local m = self.medidas
+    UIManager:setDirty(self, "ui", Geom:new{ x = 0, y = self:px(112), w = self.ancho, h = m.actual_h })
+    for _, suyo in pairs{ antes, file } do
+        if self.fichas[suyo] and self.fichas[suyo].region then UIManager:setDirty(self, "ui", self.fichas[suyo].region) end
+    end
+end
+
+-- Tocar donde no hay nada devuelve arriba el libro actual.
+function Pantalla:onTocar(arg, ges)
+    if Lienzo.onTocar(self, arg, ges) then return true end
+    if not self.elegido or ges.pos.y < self:px(100) then return false end
+    self:elegir(nil)
+    return true
 end
 
 function Pantalla:ficha(file, w, h)
@@ -81,7 +134,12 @@ function Pantalla:pedirPortadas()
     end
     if self.actual then pedir(self.actual.file) end
     for _, item in ipairs(self.cola) do pedir(item.file) end
+    -- Y las grandes de la cola, para cuando toques una.
+    for _, item in ipairs(self.cola) do
+        pedidos[#pedidos + 1] = { file = item.file, w = self.medidas.actual_w, h = self.medidas.actual_h, grande = true }
+    end
     Portadas.preparar(pedidos, function(pedido)
+        if pedido.grande then return end
         if self.cerrada or self.fichas ~= fichas or not fichas[pedido.file] then return end
         self.fichas[pedido.file] = nil
         local ficha = self:ficha(pedido.file, pedido.w, pedido.h)
@@ -125,9 +183,8 @@ function Pantalla:componer()
     self.zona_libro = nil
     self:cabecera(self:px(34))
     self:libroActual(self:px(112))
-    self:ritmo(self:px(642))
-    self:siguientes(self:px(840))
-    self:botonBiblioteca(self:px(1220))
+    self:ritmo(self:px(723))
+    self:siguientes(self:px(921))
     self:barra(self:px(1322))
     -- La última, para que «Empezar» quede por encima.
     if self.zona_libro then self:zona(unpack(self.zona_libro)) end
@@ -157,6 +214,7 @@ end
 function Pantalla:libroActual(y)
     local m = self.medidas
     local libro = self.actual
+    if self.elegido then return self:libroElegido(y) end
     if not libro then
         self:poner(TextBoxWidget:new{
             text = "Aún no has abierto ningún libro.\nElige el primero en la biblioteca.",
@@ -167,23 +225,7 @@ function Pantalla:libroActual(y)
     local ficha = self.fichas[libro.file]
     self:portada(ficha, m.margen, y, m.actual_w, m.actual_h, 32)
     ficha.region = Geom:new{ x = 0, y = y, w = self.ancho, h = m.actual_h }
-
-    local x = m.margen + m.actual_w + self:px(44)
-    local w = self.ancho - m.margen - x
-    local ty = y
-    local titulo = TextBoxWidget:new{
-        text = ficha.titulo, face = self:letra("tfont", 48), bold = true, width = w,
-        height = self:px(190), height_adjust = true, height_overflow_show_ellipsis = true, line_height = 0.15,
-    }
-    ty = ty + self:poner(titulo, x, ty).h + self:px(14)
-    if ficha.autor then
-        ty = ty + self:poner(self:texto{ ficha.autor, n = 32, w = w }, x, ty).h + self:px(6)
-    end
-    if ficha.serie then
-        local serie = ficha.serie
-        if ficha.serie_num then serie = serie .. " · " .. string.format("%g", ficha.serie_num) end
-        self:poner(self:texto{ serie, n = 28, w = w, color = GRIS }, x, ty)
-    end
+    local x, ty, w = self:rotulos(ficha, y)
 
     self:zonaLibro(ficha, y)
     if Datos.terminado(libro.estado, libro.avance) then
@@ -228,7 +270,58 @@ function Pantalla:libroActual(y)
         self:poner(leido, self.ancho - m.margen - leido:getSize().w,
             fondo + cifra:getBaseline() - leido:getBaseline())
     end
+    self:sinopsis(ficha, x, ty, w, fondo)
+end
 
+-- Título, autor y saga, a la derecha de la portada. Devuelve dónde sigue el texto.
+function Pantalla:rotulos(ficha, y)
+    local m = self.medidas
+    self:etiquetaSaga(ficha, self.settings, m.margen, y, m.actual_w)
+    local x = m.margen + m.actual_w + self:px(44)
+    local w = self.ancho - m.margen - x
+    local ty = y
+    local titulo = TextBoxWidget:new{
+        text = ficha.titulo, face = self:letra("tfont", 48), bold = true, width = w,
+        height = self:px(190), height_adjust = true, height_overflow_show_ellipsis = true, line_height = 0.15,
+    }
+    ty = ty + self:poner(titulo, x, ty).h + self:px(14)
+    if ficha.autor then
+        ty = ty + self:poner(self:texto{ ficha.autor, n = 32, w = w }, x, ty).h + self:px(6)
+    end
+    if ficha.serie then
+        local serie = ficha.serie
+        if ficha.serie_num then serie = serie .. " · " .. string.format("%g", ficha.serie_num) end
+        ty = ty + self:poner(self:texto{ serie, n = 28, w = w, color = GRIS }, x, ty).h + self:px(6)
+    end
+    return x, ty + self:px(8), w
+end
+
+-- La sinopsis, hasta donde quepa antes de `fondo`. Al tocarla se lee entera.
+function Pantalla:sinopsis(ficha, x, ty, w, fondo)
+    local h = fondo - ty - self:px(12)
+    if not ficha.sinopsis or h < self:px(62) then return end
+    local alto = self:poner(self:parrafo{ ficha.sinopsis, n = 25, w = w, h = h, linea = 0.22, color = GRIS }, x, ty).h
+    self:zona(x, ty, w, alto, function() self:verSinopsis(ficha) end)
+end
+
+-- El de la cola que has tocado, en el sitio del actual.
+function Pantalla:libroElegido(y)
+    local m, ficha = self.medidas, self.grande
+    self:portada(ficha, m.margen, y, m.actual_w, m.actual_h, 32)
+    local x, ty, w = self:rotulos(ficha, y)
+    local aviso = self:texto{ "Toca otra vez para abrirlo", n = 28, negrita = true, w = w }
+    local fondo = y + m.actual_h - aviso:getSize().h
+    self:poner(aviso, x, fondo)
+    local estado = self:texto{ Datos.resumen(self.elegido), n = 28, w = w }
+    fondo = fondo - self:px(6) - estado:getSize().h
+    self:poner(estado, x, fondo)
+    self:sinopsis(ficha, x, ty, w, fondo)
+    self.zona_libro = { m.margen, y, self.ancho - 2 * m.margen, m.actual_h, function() self:abrir(ficha.file) end,
+        function()
+            for i, item in ipairs(self.cola) do
+                if item.file == ficha.file then return self:menuCola(item, i, self.fichas[ficha.file]) end
+            end
+        end }
 end
 
 function Pantalla:zonaLibro(ficha, y)
@@ -315,10 +408,13 @@ function Pantalla:siguientes(y)
         local item = self.cola[i]
         if item then
             local ficha = self.fichas[item.file]
-            self:portada(ficha, x, y, m.cola_w, m.cola_h, 26)
+            local cx, cy, cw, ch = self:portada(ficha, x, y, m.cola_w, m.cola_h, 26)
+            self:etiquetaSaga(ficha, self.settings, cx, cy, m.cola_w)
+            local elegido = item.file == self.elegido
+            if elegido then self:recuadro(cx, cy, cw, ch, nil, NEGRO, self:px(6)) end
             ficha.region = Geom:new{ x = x, y = y, w = m.cola_w, h = m.cola_h }
             self:zona(x, y, m.cola_w, m.cola_h,
-                function() self:abrir(item.file) end,
+                function() if elegido then self:abrir(item.file) else self:elegir(item.file) end end,
                 function() self:menuCola(item, i, ficha) end)
         else
             self:caja(x, y, m.cola_w, m.cola_h, CLARO, true)
@@ -329,33 +425,24 @@ function Pantalla:siguientes(y)
     end
 end
 
-function Pantalla:botonBiblioteca(y)
-    local m = self.medidas.margen
-    local w, h = self.ancho - 2 * m, self:px(84)
-    self:caja(m, y, w, h, NEGRO, true)
-    local lado = self:px(44)
-    local texto = self:texto{ "Biblioteca", n = 32, negrita = true }
-    local tam = texto:getSize()
-    local x = m + (w - lado - self:px(16) - tam.w) / 2
-    self:poner(self:icono("biblioteca", lado), x, y + (h - lado) / 2)
-    self:poner(texto, x + lado + self:px(16), y + (h - tam.h) / 2)
-    self:zona(m, y, w, h, function() self.plugin:showLibrary() end, nil, true)
-end
-
+-- «Biblioteca», siempre la primera, y los atajos.
 function Pantalla:barra(y)
     local lista = Atajos.leer(self.plugin)
     local m = self:px(24)
-    local w = (self.ancho - 2 * m) / Atajos.total
+    local w = (self.ancho - 2 * m) / (Atajos.total + 1)
     local lado = self:px(52)
     self.estado = self:leerEstado()
+    local function boton(nombre, dibujo, x)
+        self:poner(self:icono(dibujo, lado), x + (w - lado) / 2, y + self:px(12))
+        local texto = self:texto{ nombre, n = 24, w = w - self:px(12) }
+        self:poner(texto, x + (w - texto:getSize().w) / 2, y + self:px(74))
+    end
+    boton("Biblioteca", "biblioteca", m)
+    self:zona(0, y, m + w, self.alto - y, function() self.plugin:showLibrary() end, nil, true)
     for i = 1, Atajos.total do
-        local x = m + (i - 1) * w
+        local x = m + i * w
         local nombre, dibujo = Atajos.aspecto(lista[i])
-        if nombre then
-            self:poner(self:icono(dibujo, lado), x + (w - lado) / 2, y + self:px(12))
-            local texto = self:texto{ nombre, n = 24, w = w - self:px(12) }
-            self:poner(texto, x + (w - texto:getSize().w) / 2, y + self:px(74))
-        end
+        if nombre then boton(nombre, dibujo, x) end
         self:zona(x, y, w, self.alto - y,
             nombre and function() Atajos.ejecutar(lista[i]) end or function() Atajos.elegirAccion(self.plugin, i) end,
             function() Atajos.editar(self.plugin, i) end, nombre ~= nil)
@@ -532,6 +619,7 @@ function Pantalla:soltarPortadas()
         if ficha.bb then ficha.bb:free() end
     end
     self.fichas = {}
+    self:soltarElegido()
 end
 
 -- El inicio no se cierra: debajo solo está el explorador.
