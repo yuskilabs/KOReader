@@ -6,6 +6,7 @@ local UIManager = require("ui/uimanager")
 
 local Panel = Lienzo:extend{
     name = "kozy_panel",
+    redondo = true,
     titulo = nil,
     columnas = 4,
     items = nil, -- { { icono = o letra =, texto =, tocar = , actual = }, ... }

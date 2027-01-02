@@ -273,8 +273,13 @@ end
 
 function Biblioteca:libro(item, x, y, w, h)
     local ficha = self:ficha(item.path, w, h)
-    local cx, cy = self:portada(ficha, x, y, w, h, 24)
-    if self.plugin.settings:nilOrTrue("etiqueta_saga") then
+    local puesto = self.marcados and util.arrayContains(self.marcados, item.path)
+    local cx, cy, cw, ch = self:portada(ficha, x, y, w, h, 24, function(...)
+        self:lectura(item.path, ...)
+        if puesto then self:numero(puesto, ...) end
+    end)
+    if puesto then self:recuadro(cx, cy, cw, ch, nil, self.NEGRO, self:px(6)) end
+    if not puesto and self.plugin.settings:nilOrTrue("etiqueta_saga") then
         local num = ficha.serie_num
         if not ficha.serie then num = select(2, Sagas.delNombre(item.nombre)) end
         if num then
@@ -282,9 +287,6 @@ function Biblioteca:libro(item, x, y, w, h)
             self:etiqueta("etiqueta_saga", num, cx + self:px(24 * f), cy, self:px(40 * f), self:px(52 * f), self:px(41 * f))
         end
     end
-    self:lectura(item.path, x, y, w, h)
-    local puesto = self.marcados and util.arrayContains(self.marcados, item.path)
-    if puesto then self:numero(puesto, x, y, w, h) end
     self:nombre(ficha.titulo, x, y + h + self:px(6), w, false, 66)
     self:zona(x, y, w, h + self:px(72),
         function() if self.marcados then self:marcar(item.path) else self.plugin:openBook(item.path) end end,
@@ -292,10 +294,9 @@ function Biblioteca:libro(item, x, y, w, h)
 end
 
 -- El puesto que tendrá entre los que estás eligiendo.
-function Biblioteca:numero(n, x, y, w, h)
-    local lado, grueso = self:px(72), self:px(6)
-    for i = 0, grueso - 1 do self:recuadro(x + i, y + i, w - 2 * i, h - 2 * i, nil, self.NEGRO) end
-    self:recuadro(x, y, lado, lado, self.NEGRO)
+function Biblioteca:numero(n, x, y)
+    local lado = self:px(72)
+    self:franja(x, y, lado, lado, self.NEGRO)
     local texto = self:texto{ tostring(n), n = 38, negrita = true, color = self.BLANCO }
     local tam = texto:getSize()
     self:poner(texto, x + (lado - tam.w) / 2, y + (lado - tam.h) / 2)
@@ -309,8 +310,9 @@ function Biblioteca:lectura(file, x, y, w, h)
         self:poner(self:icono("hecho", lado), x + w - lado - self:px(8), y + h - lado - self:px(8))
     elseif estado == "medias" then
         local grueso, margen = self:px(14), self:px(2)
-        self:recuadro(x, y + h - grueso, w, grueso, self.BLANCO)
-        self:recuadro(x + margen, y + h - grueso + margen, math.max(margen, (w - 2 * margen) * math.min(avance, 1)),
+        self:franja(x, y + h - grueso, w, grueso, self.GRIS)
+        self:franja(x + margen, y + h - grueso + margen, w - 2 * margen, grueso - 2 * margen, self.BLANCO)
+        self:franja(x + margen, y + h - grueso + margen, math.max(margen, (w - 2 * margen) * math.min(avance, 1)),
             grueso - 2 * margen, self.NEGRO)
     end
 end

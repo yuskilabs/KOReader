@@ -14,6 +14,49 @@ local Screen = Device.screen
 
 local ICONOS = debug.getinfo(1, "S").source:match("^@(.*)/kozy/[^/]*$") .. "/iconos/"
 
+local RADIO = 10 -- esquinas, a juego con los dibujos
+
+-- Lo que hay debajo de las esquinas de una portada, mientras se dibuja encima.
+local esquinas = {}
+
+-- Cuántos puntos quedan fuera de la curva en cada línea, desde el borde.
+local curvas = {}
+local function curva(r)
+    if not curvas[r] then
+        curvas[r] = {}
+        for i = 1, r do
+            local d = r - i + 0.5
+            curvas[r][i] = math.floor(r - math.sqrt(r * r - d * d) + 0.5)
+        end
+    end
+    return curvas[r]
+end
+
+local function guardarEsquinas(bb, x, y, w, h, r)
+    local lado = 2 * r
+    if not esquinas.bb or esquinas.lado ~= lado or esquinas.tipo ~= bb:getType() then
+        if esquinas.bb then esquinas.bb:free() end
+        esquinas.bb, esquinas.lado, esquinas.tipo = Blitbuffer.new(lado, lado, bb:getType()), lado, bb:getType()
+    end
+    local g = esquinas.bb
+    g:blitFrom(bb, 0, 0, x, y, r, r)
+    g:blitFrom(bb, r, 0, x + w - r, y, r, r)
+    g:blitFrom(bb, 0, r, x, y + h - r, r, r)
+    g:blitFrom(bb, r, r, x + w - r, y + h - r, r, r)
+end
+
+local function devolverEsquinas(bb, x, y, w, h, r)
+    local g = esquinas.bb
+    for i, n in ipairs(curva(r)) do
+        if n > 0 then
+            bb:blitFrom(g, x, y + i - 1, 0, i - 1, n, 1)
+            bb:blitFrom(g, x + w - n, y + i - 1, 2 * r - n, i - 1, n, 1)
+            bb:blitFrom(g, x, y + h - i, 0, 2 * r - i, n, 1)
+            bb:blitFrom(g, x + w - n, y + h - i, 2 * r - n, 2 * r - i, n, 1)
+        end
+    end
+end
+
 local Lienzo = InputContainer:extend{
     NEGRO = Blitbuffer.COLOR_BLACK, BLANCO = Blitbuffer.COLOR_WHITE,
     GRIS = Blitbuffer.COLOR_GRAY_4, CLARO = Blitbuffer.COLOR_LIGHT_GRAY,
@@ -110,47 +153,77 @@ function Lienzo:caja(x, y, w, h, color, borde)
     self.cajas[#self.cajas + 1] = { math.floor(x), math.floor(y), math.floor(w), math.floor(h), color, borde }
 end
 
--- Recuadro que se dibuja en su orden, para portadas que se tapan unas a otras.
-function Lienzo:recuadro(x, y, w, h, fondo, color)
-    local grosor = math.max(1, self:px(2))
-    color = color or self.GRIS
+function Lienzo:radio()
+    return self:px(RADIO)
+end
+
+-- Una pieza que se dibuja con `pintar(bb, x, y)`, en su orden.
+function Lienzo:dibujo(x, y, w, h, pintar)
     self:poner({
         getSize = function() return { w = w, h = h } end,
-        paintTo = function(_, bb, px, py)
-            if fondo then bb:paintRect(px, py, w, h, fondo) end
-            bb:paintBorder(px, py, w, h, grosor, color)
-        end,
+        paintTo = function(_, bb, px, py) pintar(bb, px, py) end,
     }, x, y)
 end
 
+-- Recuadro que se dibuja en su orden, para portadas que se tapan unas a otras.
+function Lienzo:recuadro(x, y, w, h, fondo, color, grosor)
+    local r = self:radio()
+    grosor = grosor or math.max(1, self:px(2))
+    color = color or self.GRIS
+    self:dibujo(x, y, w, h, function(bb, px, py)
+        if fondo then bb:paintRoundedRect(px, py, w, h, fondo, r) end
+        bb:paintBorder(px, py, w, h, grosor, color, r)
+    end)
+end
+
+-- Rectángulo sin borde ni esquinas redondas.
+function Lienzo:franja(x, y, w, h, color)
+    self:dibujo(x, y, w, h, function(bb, px, py) bb:paintRect(px, py, w, h, color) end)
+end
+
 -- La portada apoyada abajo en su hueco; sin portada, el título en un recuadro.
+-- Lo que ponga `encima(x, y, w, h)` se recorta con sus esquinas.
 -- Devuelve dónde ha quedado: x, y, ancho y alto.
-function Lienzo:portada(ficha, x, y, w, h, letra)
+function Lienzo:portada(ficha, x, y, w, h, letra, encima)
+    local r = self:radio()
     if ficha.bb then
         local bw, bh = ficha.bb:getWidth(), ficha.bb:getHeight()
         local cx, cy = x + math.floor((w - bw) / 2), y + h - bh
+        self:dibujo(cx, cy, bw, bh, function(bb, px, py) guardarEsquinas(bb, px, py, bw, bh, r) end)
         self:poner(ImageWidget:new{ image = ficha.bb, image_disposable = false }, cx, cy)
+        if encima then encima(cx, cy, bw, bh) end
+        self:dibujo(cx, cy, bw, bh, function(bb, px, py) devolverEsquinas(bb, px, py, bw, bh, r) end)
         self:recuadro(cx, cy, bw, bh)
         return cx, cy, bw, bh
     end
-    self:recuadro(x, y, w, h, self.BLANCO)
-    if not letra then return x, y, w, h end
-    local borde = self:px(16)
-    local titulo = self:parrafo{ ficha.titulo, n = letra, w = w - 2 * borde, h = self:px(200), centro = true }
-    self:poner(titulo, x + borde, y + math.floor((h - titulo:getSize().h) / 2))
+    self:dibujo(x, y, w, h, function(bb, px, py)
+        guardarEsquinas(bb, px, py, w, h, r)
+        bb:paintRect(px, py, w, h, self.BLANCO)
+    end)
+    if letra then
+        local borde = self:px(16)
+        local titulo = self:parrafo{ ficha.titulo, n = letra, w = w - 2 * borde, h = self:px(200), centro = true }
+        self:poner(titulo, x + borde, y + math.floor((h - titulo:getSize().h) / 2))
+    end
+    if encima then encima(x, y, w, h) end
+    self:dibujo(x, y, w, h, function(bb, px, py) devolverEsquinas(bb, px, py, w, h, r) end)
+    self:recuadro(x, y, w, h)
     return x, y, w, h
 end
 
 function Lienzo:paintTo(bb, x, y)
     local m = self.marco or self.dimen
-    bb:paintRect(x + m.x, y + m.y, m.w, m.h, self.BLANCO)
+    local r, grosor = self:radio(), math.max(1, self:px(2))
+    bb:paintRoundedRect(x + m.x, y + m.y, m.w, m.h, self.BLANCO, self.redondo and r)
     for _, c in ipairs(self.cajas) do
-        if not c[6] then bb:paintRect(x + c[1], y + c[2], c[3], c[4], c[5]) end
+        if not c[6] then -- las barras, menos redondas; las rayas finas, nada
+            local fino = math.min(c[3], c[4])
+            bb:paintRoundedRect(x + c[1], y + c[2], c[3], c[4], c[5], fino > 2 * grosor and math.min(r, math.floor(fino / 3)))
+        end
     end
     for _, pieza in ipairs(self.piezas) do pieza[1]:paintTo(bb, x + pieza[2], y + pieza[3]) end
-    local grosor = math.max(1, self:px(2))
     for _, c in ipairs(self.cajas) do
-        if c[6] then bb:paintBorder(x + c[1], y + c[2], c[3], c[4], grosor, c[5]) end
+        if c[6] then bb:paintBorder(x + c[1], y + c[2], c[3], c[4], grosor, c[5], r) end
     end
 end
 
