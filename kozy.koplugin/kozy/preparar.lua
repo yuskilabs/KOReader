@@ -54,8 +54,8 @@ local function empezar(pedidos)
     end, function() return not parado end)
 end
 
-return function(raiz)
-    local pedidos = Portadas.faltan(Biblioteca.portadas(raiz))
+return function(raiz, settings)
+    local pedidos = Portadas.faltan(Biblioteca.portadas(raiz, settings))
     if #pedidos == 0 then
         UIManager:show(InfoMessage:new{ text = "Ya están todas las portadas preparadas." })
         return
