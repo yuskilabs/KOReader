@@ -10,6 +10,7 @@ local UIManager = require("ui/uimanager")
 
 local Atajos = require("kozy.atajos")
 local Lienzo = require("kozy.lienzo")
+local Lomo = require("kozy.lomo")
 local Portadas = require("kozy.portadas")
 
 local ICONOS = require("ffi/util").realpath(debug.getinfo(1, "S").source:match("^@(.*)/kozy/[^/]*$") .. "/iconos")
@@ -39,9 +40,11 @@ function Rapido:init()
         Portadas.preparar({ { file = self.file, w = self.pw, h = self.ph } }, function()
             if self.cerrado then return end
             self.ficha = Portadas.leer(self.file, self.pw, self.ph) or self.ficha
+            Lomo.poner(self.ficha, self.plugin.settings)
             self:recargar()
         end, function() return not self.cerrado end)
     end
+    Lomo.poner(self.ficha, self.plugin.settings)
     self:componer()
     self.plugin.rapido = self
 end

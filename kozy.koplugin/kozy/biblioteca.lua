@@ -210,7 +210,7 @@ function Biblioteca:ficha(file, w, h)
     if not ficha then
         ficha = Portadas.leer(file, w, h) or Portadas.provisional(file)
         ficha.file, ficha.w, ficha.h = file, w, h
-        if ficha.bb and self.plugin.settings:nilOrTrue("lomo") then Lomo.poner(ficha.bb) end
+        Lomo.poner(ficha, self.plugin.settings)
         if not ficha.provisional and Sagas.apuntar(file, ficha.serie, ficha.serie_num) then self.saga_nueva = true end
         self.fichas[id] = ficha
         self.orden[#self.orden + 1] = ficha
