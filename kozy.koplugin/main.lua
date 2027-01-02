@@ -26,9 +26,9 @@ function KOzy:init()
     Dispatcher:registerAction("kozy_red", {
         category = "none", event = "KOzyRed", title = "KOzy: elegir red Wi-Fi", general = true,
     })
-    for accion, evento in pairs{ kozy_buscar = "KOzyBuscar", kozy_salir = "KOzySalir", kozy_mas = "KOzyMas" } do
+    for accion, a in pairs{ kozy_buscar = { "KOzyBuscar", "buscar" }, kozy_salir = { "KOzySalir", "salir" }, kozy_mas = { "KOzyMas", "menú" } } do
         Dispatcher:registerAction(accion, {
-            category = "none", event = evento, title = "KOzy: " .. evento:sub(5):lower(), filemanager = true,
+            category = "none", event = a[1], title = "KOzy: " .. a[2], filemanager = true,
         })
     end
     self.ui.menu:registerToMainMenu(self)
@@ -39,24 +39,25 @@ function KOzy:init()
     end
     self:addFileButton()
 
+    -- Seleccionar varios libros se hace en el explorador: se abre en esa misma carpeta.
+    local fm = self.ui
+    local seleccionar = fm.onToggleSelectMode
+    fm.onToggleSelectMode = function(...)
+        local ruta = self.biblioteca and self.biblioteca.ruta
+        self:hide()
+        if ruta and ruta ~= fm.file_chooser.path then fm.file_chooser:changeToPath(ruta) end
+        return seleccionar(...)
+    end
+
     if self:isHome() and not self.ui.selected_files then
         -- El explorador queda debajo, ya en la carpeta principal, para que
         -- «Biblioteca» se abra al momento y no cargue dos carpetas.
         local home = G_reader_settings:readSetting("home_dir")
         if home and require("libs/libkoreader-lfs").attributes(home, "mode") == "directory" then
-            self.ui.root_path = home
-            self.ui.focused_file = nil
+            fm.root_path = home
+            fm.focused_file = nil
         end
-        local fm = self.ui
         fm.onHome = function() return self:onMostrarKOzy() end
-        -- Seleccionar varios libros se hace en el explorador: se abre en esa misma carpeta.
-        local seleccionar = fm.onToggleSelectMode
-        fm.onToggleSelectMode = function(...)
-            local ruta = self.biblioteca and self.biblioteca.ruta
-            self:hide()
-            if ruta and ruta ~= fm.file_chooser.path then fm.file_chooser:changeToPath(ruta) end
-            return seleccionar(...)
-        end
         self.pendiente = true
     end
 end
@@ -81,7 +82,15 @@ function KOzy:show()
     local Pantalla = require("kozy.pantalla")
     self.pantalla = Pantalla:new{ plugin = self, ui = self.ui, settings = self.settings }
     UIManager:show(self.pantalla, "flashui")
+    if self.biblioteca then UIManager:close(self.biblioteca) end
     self:seguirCambios()
+end
+
+-- Tu carpeta principal; si ya no está, la que tenga abierta el explorador.
+function KOzy:raiz()
+    local home = G_reader_settings:readSetting("home_dir")
+    if home and require("libs/libkoreader-lfs").attributes(home, "mode") == "directory" then return home end
+    return self.ui.file_chooser.path
 end
 
 function KOzy:hide()
@@ -108,8 +117,7 @@ end
 function KOzy:showLibrary()
     if self.biblioteca then return end
     local Biblioteca = require("kozy.biblioteca")
-    local home = G_reader_settings:readSetting("home_dir") or self.ui.file_chooser.path
-    local biblioteca = Biblioteca:new{ plugin = self, ui = self.ui, raiz = home }
+    local biblioteca = Biblioteca:new{ plugin = self, ui = self.ui, raiz = self:raiz() }
     UIManager:show(biblioteca, "ui")
     self:hide()
     self.biblioteca = biblioteca
@@ -131,9 +139,8 @@ function KOzy:seguirCambios()
 end
 
 function KOzy:showHome()
-    local biblioteca = self.biblioteca
     self:show()
-    if biblioteca then UIManager:close(biblioteca) end
+    if self.biblioteca then UIManager:close(self.biblioteca) end -- en horizontal no hay inicio
 end
 
 function KOzy:onKOzyBuscar() require("kozy.atajos").buscar(self) return true end
@@ -261,6 +268,7 @@ function KOzy:addFileButton()
                     Cola.anadir(self.settings, file)
                 end
                 self:avisar(queued and "Quitado de la cola" or "Añadido a la cola")
+                if self.pantalla then self.pantalla:recargar() end
             end,
         }}
     end)
@@ -412,7 +420,7 @@ function KOzy:addToMainMenu(menu_items)
                 help_text = "Hazlo una vez, con el Kindle enchufado: después la biblioteca se abre sin esperar a las portadas. Si añades muchos libros, puedes repetirlo.",
                 keep_menu_open = true,
                 callback = function()
-                    require("kozy.preparar")(G_reader_settings:readSetting("home_dir") or self.ui.file_chooser.path, self.settings)
+                    require("kozy.preparar")(self:raiz(), self.settings)
                 end,
             }
             items[#items + 1] = {
