@@ -15,6 +15,7 @@ local Cola = require("kozy.cola")
 local Datos = require("kozy.datos")
 local Lienzo = require("kozy.lienzo")
 local Portadas = require("kozy.portadas")
+local Rejilla = require("kozy.rejilla")
 local Sagas = require("kozy.sagas")
 
 local Pantalla = Lienzo:extend{
@@ -39,10 +40,11 @@ end
 -- Consulta de datos -----------------------------------------------------------
 
 function Pantalla:consultar()
+    local cola = Rejilla.cola(self.settings)
     self.medidas = {
         margen = self:px(56),
         actual_w = self:px(330), actual_h = self:px(495),
-        cola_w = self:px(219), cola_h = self:px(322),
+        cola_n = cola.columnas, cola_w = self:px(cola.w), cola_h = self:px(cola.h), cola_baja = self:px(cola.baja),
     }
     local m = self.medidas
     self.actual = Datos.actual()
@@ -78,7 +80,7 @@ function Pantalla:pedirPortadas()
     if self.actual then pedir(self.actual.file) end
     for _, item in ipairs(self.cola) do pedir(item.file) end
     Portadas.preparar(pedidos, function(pedido)
-        if self.cerrada or not self.fichas[pedido.file] then return end
+        if self.cerrada or self.fichas ~= fichas or not fichas[pedido.file] then return end
         self.fichas[pedido.file] = nil
         local ficha = self:ficha(pedido.file, pedido.w, pedido.h)
         if ficha.provisional then return end
@@ -304,10 +306,10 @@ end
 function Pantalla:siguientes(y)
     local m = self.medidas
     self:poner(self:texto{ "A continuación", n = 28, color = GRIS }, m.margen, y - self:px(26))
-    y = y + self:px(30)
-    local hueco = (self.ancho - 2 * m.margen - Cola.huecos * m.cola_w) / (Cola.huecos - 1)
-    for i = 1, Cola.huecos do
-        local x = math.floor(m.margen + (i - 1) * (m.cola_w + hueco))
+    y = y + self:px(30) + m.cola_baja
+    local x0, hueco = Rejilla.repartir(self.ancho, m.margen, m.cola_n, m.cola_w, self:px(130))
+    for i = 1, m.cola_n do
+        local x = math.floor(x0 + (i - 1) * (m.cola_w + hueco))
         local item = self.cola[i]
         if item then
             local ficha = self.fichas[item.file]

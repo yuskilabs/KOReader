@@ -17,9 +17,9 @@ local Letras = require("kozy.letras")
 local Lienzo = require("kozy.lienzo")
 local Panel = require("kozy.panel")
 local Portadas = require("kozy.portadas")
+local Rejilla = require("kozy.rejilla")
 local Sagas = require("kozy.sagas")
 
-local COLUMNAS, FILAS = 4, 3
 local MAX_ULTIMOS = 60
 local ORDENES = {
     { "nombre", "Por nombre", "nombre" },
@@ -49,6 +49,7 @@ function Biblioteca:init()
         self.key_events.Anterior = { { Device.input.group.PgBack }, event = "PasarPagina", args = -1 }
     end
     self:reenviar()
+    self.rejilla = Rejilla.biblioteca(self.plugin.settings)
     self.fichas = {}
     self.raiz = ffiUtil.realpath(self.raiz)
     -- Donde la dejaste, si esa carpeta sigue ahí.
@@ -131,9 +132,9 @@ function Biblioteca:entrar(ruta, desde, pagina)
         self.items = carpetas
         for _, libro in ipairs(libros) do self.items[#self.items + 1] = libro end
     end
-    self.pagina = math.max(1, math.min(pagina or 1, math.ceil(#self.items / (COLUMNAS * FILAS))))
+    self.pagina = math.max(1, math.min(pagina or 1, math.ceil(#self.items / (self.rejilla.columnas * self.rejilla.filas))))
     for i, item in ipairs(self.items) do -- al subir, vuelve a la página donde estabas
-        if item.path == desde then self.pagina = math.ceil(i / (COLUMNAS * FILAS)) end
+        if item.path == desde then self.pagina = math.ceil(i / (self.rejilla.columnas * self.rejilla.filas)) end
     end
     self:mostrar()
 end
@@ -194,15 +195,16 @@ function Biblioteca:componer()
     local titulo = self:texto{ nombre, letra = "tfont", n = 42, negrita = true, w = self.ancho - m - x }
     self:poner(titulo, x, y + (lado - titulo:getSize().h) / 2)
 
-    local w, h = self:px(219), self:px(322)
-    local hueco = (self.ancho - 2 * m - COLUMNAS * w) / (COLUMNAS - 1)
-    local por_pagina = COLUMNAS * FILAS
+    local r = self.rejilla
+    local w, h = self:px(r.w), self:px(r.h)
+    local x0, hueco = Rejilla.repartir(self.ancho, m, r.columnas, w, self:px(130))
+    local por_pagina = self.rejilla.columnas * self.rejilla.filas
     self.paginas = math.max(1, math.ceil(#self.items / por_pagina))
     for i = 1, por_pagina do
         local item = self.items[(self.pagina - 1) * por_pagina + i]
         if not item then break end
-        local cx = math.floor(m + ((i - 1) % COLUMNAS) * (w + hueco))
-        local cy = self:px(116) + math.floor((i - 1) / COLUMNAS) * self:px(412)
+        local cx = math.floor(x0 + ((i - 1) % r.columnas) * (w + hueco))
+        local cy = self:px(116) + math.floor((i - 1) / r.columnas) * self:px(r.paso)
         if item.carpeta then
             self:carpeta(item, cx, cy, w, h)
         else
@@ -216,7 +218,7 @@ function Biblioteca:componer()
 end
 
 function Biblioteca:nombre(texto, x, y, w, negrita, h)
-    self:poner(self:parrafo{ texto, n = 24, negrita = negrita, w = w, h = self:px(h), centro = true, linea = 0.05 }, x, y)
+    self:poner(self:parrafo{ texto, n = w < self:px(150) and 21 or 24, negrita = negrita, w = w, h = self:px(h), centro = true, linea = 0.05 }, x, y)
 end
 
 function Biblioteca:libro(item, x, y, w, h)
@@ -265,9 +267,10 @@ end
 
 -- Todas las portadas que se pueden llegar a ver: { { file =, w =, h =, saga = }, ... }
 -- seguidas las de un mismo libro. `saga` marca la que sirve para apuntar su saga.
-function Biblioteca.portadas(raiz)
+function Biblioteca.portadas(raiz, settings)
     local px = Lienzo.medida
-    local w, h = px(219), px(322)
+    local r = Rejilla.biblioteca(settings)
+    local w, h = px(r.w), px(r.h)
     local archivos, tallas = {}, {}
     local function pedir(file, pw, ph)
         if not tallas[file] then
@@ -334,7 +337,19 @@ function Biblioteca:elegirOrden()
             self:entrar(self.ruta)
         end }
     end
-    Panel.abrir{ titulo = "Ordenar la biblioteca", columnas = 3, items = items }
+    items[#items + 1] = { icono = "rejilla", texto = "Columnas y filas", tocar = function() self:elegirRejilla() end }
+    Panel.abrir{ titulo = "Ordenar la biblioteca", items = items }
+end
+
+function Biblioteca:elegirRejilla()
+    Rejilla.elegirBiblioteca(self.plugin.settings, function() self:cambiarRejilla() end)
+end
+
+-- Sigue a la vista el primer libro de la página en la que estabas.
+function Biblioteca:cambiarRejilla()
+    local primero = (self.pagina - 1) * self.rejilla.columnas * self.rejilla.filas + 1
+    self.rejilla = Rejilla.biblioteca(self.plugin.settings)
+    self:entrar(self.ruta, nil, math.ceil(primero / (self.rejilla.columnas * self.rejilla.filas)))
 end
 
 function Biblioteca:elegirFiltro()
@@ -428,7 +443,7 @@ end
 
 -- Saltar a otra página: por letra o, si el orden no es alfabético, por número.
 function Biblioteca:elegirPagina()
-    local por_pagina = COLUMNAS * FILAS
+    local por_pagina = self.rejilla.columnas * self.rejilla.filas
     local items, vistas = {}, {}
     local function anadir(letra, pagina, actual)
         items[#items + 1] = { letra = letra, nombre = letra, actual = actual, tocar = function() self:pasar(pagina - self.pagina) end }

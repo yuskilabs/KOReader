@@ -23,6 +23,9 @@ function KOzy:init()
     Dispatcher:registerAction("kozy", {
         category = "none", event = "MostrarKOzy", title = "KOzy: pantalla de inicio", general = true,
     })
+    Dispatcher:registerAction("kozy_red", {
+        category = "none", event = "KOzyRed", title = "KOzy: elegir red Wi-Fi", general = true,
+    })
     for accion, evento in pairs{ kozy_buscar = "KOzyBuscar", kozy_salir = "KOzySalir", kozy_mas = "KOzyMas" } do
         Dispatcher:registerAction(accion, {
             category = "none", event = evento, title = "KOzy: " .. evento:sub(5):lower(), filemanager = true,
@@ -134,6 +137,7 @@ function KOzy:showHome()
 end
 
 function KOzy:onKOzyBuscar() require("kozy.atajos").buscar(self) return true end
+function KOzy:onKOzyRed() require("kozy.redes").elegir() return true end
 function KOzy:onKOzySalir() require("kozy.atajos").salir(self) return true end
 function KOzy:onKOzyMas() require("kozy.atajos").mas(self) return true end
 
@@ -185,8 +189,9 @@ function KOzy:ordenarLote(libros, vigente, hecho)
     local Sagas = require("kozy.sagas")
     local files = Sagas.desconocidos(libros)
     local px = require("kozy.lienzo").medida
+    local r = require("kozy.rejilla").biblioteca(self.settings)
     if #files > 0 then self:avisar("Mirando el orden de los libros…") end
-    require("kozy.portadas").aprender(files, px(219), px(322), vigente, function()
+    require("kozy.portadas").aprender(files, px(r.w), px(r.h), vigente, function()
         Sagas.ordenar(libros)
         hecho()
     end)
@@ -299,6 +304,7 @@ function KOzy:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table_func = function()
             local Atajos = require("kozy.atajos")
+            local Rejilla = require("kozy.rejilla")
             local items = {
                 {
                     text = "Abrir KOzy",
@@ -318,6 +324,33 @@ function KOzy:addToMainMenu(menu_items)
                     "Empieza en la parte alta de la pantalla. Cierra la ventana que esté encima, en todo KOReader; nunca el libro ni el inicio. En la biblioteca de KOzy vuelve al inicio."),
                 self:menuGesto("toque_virtual", "Deslizar en diagonal para tocar la X",
                     "Para pantallas que no responden en la esquina superior derecha. Desde la parte alta, en diagonal hacia abajo: a la izquierda toca la X; a la derecha, el icono de al lado. No actúa sobre la página de un libro."),
+                {
+                    text_func = function()
+                        local r = Rejilla.biblioteca(self.settings)
+                        return "Biblioteca: " .. r.columnas .. " columnas × " .. r.filas .. " filas"
+                    end,
+                    keep_menu_open = true,
+                    callback = function(menu)
+                        Rejilla.elegirBiblioteca(self.settings, function()
+                            if self.biblioteca then self.biblioteca:cambiarRejilla() end
+                            menu:updateItems()
+                        end)
+                    end,
+                },
+                {
+                    text_func = function() return "Libros a la vista en la cola: " .. Rejilla.cola(self.settings).columnas end,
+                    keep_menu_open = true,
+                    callback = function(menu)
+                        Rejilla.elegirCola(self.settings, function()
+                            if self.pantalla then self.pantalla:recargar() end
+                            menu:updateItems()
+                        end)
+                    end,
+                },
+                {
+                    text = "Elegir red Wi-Fi",
+                    callback = function() self:onKOzyRed() end,
+                },
                 {
                     text = "Completar la cola sola",
                     help_text = "Rellena los huecos con el siguiente de la saga y los últimos libros añadidos sin empezar.",
@@ -348,7 +381,7 @@ function KOzy:addToMainMenu(menu_items)
                 help_text = "Hazlo una vez, con el Kindle enchufado: después la biblioteca se abre sin esperar a las portadas. Si añades muchos libros, puedes repetirlo.",
                 keep_menu_open = true,
                 callback = function()
-                    require("kozy.preparar")(G_reader_settings:readSetting("home_dir") or self.ui.file_chooser.path)
+                    require("kozy.preparar")(G_reader_settings:readSetting("home_dir") or self.ui.file_chooser.path, self.settings)
                 end,
             }
             items[#items + 1] = {

@@ -28,6 +28,7 @@ local FRECUENTES = {
     { "suspend", "Suspender", "apagar" },
     { "restart", "Reiniciar", "reiniciar" },
     { "show_menu", "Menú KOReader", "ajustes" },
+    { "kozy_red", "Elegir red", "red" },
 }
 
 -- Lo mismo al leer. Los seis primeros son los de fábrica.
@@ -47,12 +48,13 @@ local FRECUENTES_LECTURA = {
     { "stats_calendar_view", "Calendario", "calendario" },
     { "history", "Historial", "historial" },
     { "suspend", "Suspender", "apagar" },
+    { "kozy_red", "Elegir red", "red" },
 }
 
 local function esLectura(plugin) return plugin.ui.document ~= nil end
 local function frecuentes(plugin) return esLectura(plugin) and FRECUENTES_LECTURA or FRECUENTES end
 
-local ICONOS = { "wifi", "luz", "regular", "noche", "buscar", "lupa_libro", "nube", "descargar", "salir", "reiniciar",
+local ICONOS = { "wifi", "red", "luz", "regular", "noche", "buscar", "lupa_libro", "nube", "descargar", "salir", "reiniciar",
     "apagar", "menu", "ajustes", "historial", "calendario", "grafica", "favoritos", "corazon", "marcador", "colecciones",
     "biblioteca", "carpeta", "libro", "casa", "indice", "letra", "atajo" }
 
@@ -144,6 +146,9 @@ function Atajos.editar(plugin, i)
             cambiar(plugin, function(lista) lista[i], lista[i + d] = lista[i + d], lista[i] end)
             Atajos.editar(plugin, i + d)
         end
+    end
+    if accionDe(atajo) == "toggle_wifi" then
+        items[1] = { icono = "red", texto = "Elegir red", tocar = function() require("kozy.redes").elegir() end }
     end
     if i > 1 then items[#items + 1] = { icono = "anterior", texto = "Mover a la izquierda", tocar = mover(-1) } end
     if i < Atajos.cuantos(plugin) then items[#items + 1] = { icono = "siguiente", texto = "Mover a la derecha", tocar = mover(1) } end
@@ -249,9 +254,13 @@ function Atajos.mas(plugin)
     items[#items + 1] = { icono = "ordenar", texto = "Ordenar la cola", tocar = function()
         if plugin.pantalla then plugin.pantalla:ordenar() end
     end }
+    items[#items + 1] = { icono = "en_cola", texto = "Libros a la vista", tocar = function()
+        require("kozy.rejilla").elegirCola(plugin.settings, function() if plugin.pantalla then plugin.pantalla:recargar() end end)
+    end }
+    items[#items + 1] = { icono = "red", texto = "Elegir red Wi-Fi", tocar = lanzar("kozy_red") }
     items[#items + 1] = { icono = "lapiz", texto = "Editar la barra", tocar = function() Atajos.editarBarra(plugin) end }
     items[#items + 1] = { icono = "ajustes", texto = "Menú de KOReader", tocar = lanzar("show_menu") }
-    Panel.abrir{ titulo = "Menú", columnas = 3, items = items }
+    Panel.abrir{ titulo = "Menú", columnas = 4, items = items }
 end
 
 -- La entrada del menú para cambiar el atajo `i` por cualquier acción.

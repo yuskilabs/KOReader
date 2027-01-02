@@ -6,10 +6,10 @@ local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
 local Datos = require("kozy.datos")
+local Rejilla = require("kozy.rejilla")
 local Sagas = require("kozy.sagas")
 
 local Cola = {
-    huecos = 4,
     tanda = 50, -- los que se añaden de una vez, como mucho
 }
 
@@ -125,8 +125,9 @@ local function buscarRecientes()
     return salida
 end
 
--- Devuelve hasta cuatro { file =, elegido = } y cuántos hay elegidos en total.
+-- Devuelve los que caben a la vista, { file =, elegido = } y cuántos hay elegidos en total.
 function Cola.montar(settings, actual)
+    local huecos = Rejilla.cola(settings).columnas
     local salida, puestos = {}, {}
     if actual then puestos[actual.file] = true end
     local cola, cambia = Cola.elegidos(settings)
@@ -139,17 +140,17 @@ function Cola.montar(settings, actual)
     end
     if cambia then guardar(settings, cola) end
     for _, file in ipairs(cola) do
-        if #salida < Cola.huecos then
+        if #salida < huecos then
             salida[#salida + 1] = { file = file, elegido = true }
         end
         puestos[file] = true
     end
-    if #salida < Cola.huecos and settings:nilOrTrue("completar") then
+    if #salida < huecos and settings:nilOrTrue("completar") then
         local descartados = settings:readSetting("descartados") or {}
         -- `empezados`: valen también los que dejaste a medias.
         local function completar(lista, maximo, empezados)
             for _, file in ipairs(lista) do
-                if #salida >= Cola.huecos or maximo == 0 then return end
+                if #salida >= huecos or maximo == 0 then return end
                 if not puestos[file] and not descartados[file] and lfs.attributes(file, "mode") == "file"
                         and (not DocSettings:hasSidecarFile(file) or empezados and Datos.lectura(file) ~= "terminado") then
                     puestos[file] = true
@@ -164,7 +165,7 @@ function Cola.montar(settings, actual)
             local siguientes = Sagas.siguientes(actual.serie, actual.serie_num, dir)
             completar(siguientes, 2, actual.terminado)
         end
-        if #salida < Cola.huecos then
+        if #salida < huecos then
             recientes = recientes or buscarRecientes()
             completar(recientes)
         end

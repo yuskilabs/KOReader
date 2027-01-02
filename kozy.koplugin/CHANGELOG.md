@@ -1,5 +1,9 @@
 # Novedades
 
+## 1.7.0
+- Elige cuántas columnas (2 a 6) y filas (2 a 5) tiene la biblioteca, y cuántos libros se ven en la cola (2 a 6).
+- «Elegir red Wi-Fi»: enseña las redes que hay cerca y las guardadas, aunque ya estés conectado a otra. Está en el menú del inicio, al mantener pulsado el botón del Wi-Fi y como atajo.
+
 ## 1.6.0
 - Accesos rápidos al leer: la primera pestaña del menú de arriba enseña el libro y seis botones (Wi-Fi, brillo, noche, índice, buscar e inicio). Mantén pulsado uno para cambiarlo.
 
