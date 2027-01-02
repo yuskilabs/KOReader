@@ -18,6 +18,7 @@ local Lienzo = InputContainer:extend{
     NEGRO = Blitbuffer.COLOR_BLACK, BLANCO = Blitbuffer.COLOR_WHITE,
     GRIS = Blitbuffer.COLOR_GRAY_4, CLARO = Blitbuffer.COLOR_LIGHT_GRAY,
     FONDO = Blitbuffer.COLOR_GRAY_E,
+    dx = 0, dy = 0, -- dónde empieza, si no ocupa toda la pantalla
 }
 
 function Lienzo:preparar()
@@ -153,7 +154,9 @@ end
 
 function Lienzo:zonaEn(ges)
     for _, zona in ipairs(self.zonas) do
-        if ges.pos:intersectWith(zona.dimen) then return zona end
+        local d = zona.dimen
+        local x, y = ges.pos.x - self.dx - d.x, ges.pos.y - self.dy - d.y
+        if x >= 0 and y >= 0 and x < d.w and y < d.h then return zona end
     end
 end
 
@@ -161,7 +164,7 @@ function Lienzo:onTocar(_, ges)
     local zona = self:zonaEn(ges)
     if not zona or not zona.tocar then return false end
     if zona.marcar and G_reader_settings:nilOrTrue("flash_ui") then
-        local d = zona.dimen
+        local d = Geom:new{ x = zona.dimen.x + self.dx, y = zona.dimen.y + self.dy, w = zona.dimen.w, h = zona.dimen.h }
         UIManager:forceRePaint() -- por si quedaba algo pendiente de dibujar
         Screen.bb:invertRect(d.x, d.y, d.w, d.h)
         UIManager:setDirty(nil, "fast", d)

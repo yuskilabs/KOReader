@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.6.0
+- Accesos rápidos al leer: la primera pestaña del menú de arriba enseña el libro y seis botones (Wi-Fi, brillo, noche, índice, buscar e inicio). Mantén pulsado uno para cambiarlo.
+
 ## 1.5.0
 - Desliza hacia abajo desde la parte alta para cerrar la ventana que esté encima, en todo KOReader. En la biblioteca de KOzy, vuelve al inicio.
 - Desliza en diagonal desde la parte alta para tocar la X sin llegar a la esquina: abajo a la izquierda, la X; abajo a la derecha, el icono de al lado.

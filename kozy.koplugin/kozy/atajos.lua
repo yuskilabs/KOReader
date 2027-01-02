@@ -8,7 +8,8 @@ local util = require("util")
 
 local Panel = require("kozy.panel")
 
-local Atajos = { total = 5 }
+-- Hay dos juegos: la barra del inicio y los accesos del menú al leer.
+local Atajos = { total = 5, total_lectura = 6 }
 
 -- acción, nombre corto, dibujo. Las cinco primeras son la barra de fábrica.
 local FRECUENTES = {
@@ -29,9 +30,31 @@ local FRECUENTES = {
     { "show_menu", "Menú KOReader", "ajustes" },
 }
 
+-- Lo mismo al leer. Los seis primeros son los de fábrica.
+local FRECUENTES_LECTURA = {
+    { "toggle_wifi", "Wi-Fi", "wifi" },
+    { "toggle_frontlight", "Brillo", "luz" },
+    { "night_mode", "Noche", "noche" },
+    { "toc", "Índice", "indice" },
+    { "fulltext_search", "Buscar", "buscar" },
+    { "kozy", "Inicio", "casa" },
+    { "show_frontlight_dialog", "Ajustar luz", "regular" },
+    { "show_config_menu", "Letra", "letra" },
+    { "toggle_bookmark", "Marcar", "marcador" },
+    { "bookmarks", "Marcadores", "colecciones" },
+    { "skim", "Ir a página", "siguiente" },
+    { "book_info", "Ficha", "libro" },
+    { "stats_calendar_view", "Calendario", "calendario" },
+    { "history", "Historial", "historial" },
+    { "suspend", "Suspender", "apagar" },
+}
+
+local function esLectura(plugin) return plugin.ui.document ~= nil end
+local function frecuentes(plugin) return esLectura(plugin) and FRECUENTES_LECTURA or FRECUENTES end
+
 local ICONOS = { "wifi", "luz", "regular", "noche", "buscar", "lupa_libro", "nube", "descargar", "salir", "reiniciar",
     "apagar", "menu", "ajustes", "historial", "calendario", "grafica", "favoritos", "corazon", "marcador", "colecciones",
-    "biblioteca", "carpeta", "libro", "casa", "atajo" }
+    "biblioteca", "carpeta", "libro", "casa", "indice", "letra", "atajo" }
 
 local function accionDe(atajo)
     for accion in pairs(atajo and atajo.accion or {}) do
@@ -39,20 +62,25 @@ local function accionDe(atajo)
     end
 end
 
-function Atajos.leer(settings)
-    local lista = settings:readSetting("atajos")
+function Atajos.leer(plugin)
+    local lista = plugin.settings:readSetting(esLectura(plugin) and "atajos_lectura" or "atajos")
     if not lista then
         lista = {}
-        for i = 1, Atajos.total do lista[i] = { accion = { [FRECUENTES[i][1]] = true } } end
+        for i = 1, Atajos.cuantos(plugin) do lista[i] = { accion = { [frecuentes(plugin)[i][1]] = true } } end
     end
     return lista
 end
 
+function Atajos.cuantos(plugin)
+    return esLectura(plugin) and Atajos.total_lectura or Atajos.total
+end
+
 local function cambiar(plugin, hacer)
-    local lista = util.tableDeepCopy(Atajos.leer(plugin.settings))
+    local lista = util.tableDeepCopy(Atajos.leer(plugin))
     hacer(lista)
-    plugin.settings:saveSetting("atajos", lista)
+    plugin.settings:saveSetting(esLectura(plugin) and "atajos_lectura" or "atajos", lista)
     plugin.settings:flush()
+    if plugin.rapido then plugin.rapido:recargar() end
     if plugin.pantalla then plugin.pantalla:recargar() end
 end
 
@@ -80,12 +108,14 @@ local function dibujoActual(accion, dibujo)
 end
 
 -- Nombre y dibujo de un atajo, o nil si está vacío.
-function Atajos.aspecto(atajo)
+function Atajos.aspecto(atajo, plugin)
     local accion = accionDe(atajo)
     if not accion then return nil end
     local nombre, icono
-    for _, f in ipairs(FRECUENTES) do
-        if f[1] == accion then nombre, icono = f[2], dibujoActual(accion, f[3]) end
+    for _, lista in ipairs{ plugin and frecuentes(plugin) or FRECUENTES, FRECUENTES_LECTURA } do
+        for _, f in ipairs(lista) do
+            if not nombre and f[1] == accion then nombre, icono = f[2], dibujoActual(accion, f[3]) end
+        end
     end
     if not nombre then
         Dispatcher:init()
@@ -94,14 +124,19 @@ function Atajos.aspecto(atajo)
     return atajo.nombre or nombre, atajo.icono or icono
 end
 
+-- Los que solo encienden o apagan algo: el menú de lectura sigue abierto.
+function Atajos.conmuta(atajo)
+    return ESTADO[accionDe(atajo)] ~= nil
+end
+
 function Atajos.ejecutar(atajo)
     if accionDe(atajo) then Dispatcher:execute(atajo.accion) end
 end
 
 -- Al mantener pulsado un atajo: todo lo que se puede cambiar de él.
 function Atajos.editar(plugin, i)
-    local atajo = Atajos.leer(plugin.settings)[i]
-    local nombre = Atajos.aspecto(atajo)
+    local atajo = Atajos.leer(plugin)[i]
+    local nombre = Atajos.aspecto(atajo, plugin)
     if not nombre then return Atajos.elegirAccion(plugin, i) end
     local items = {}
     local function mover(d)
@@ -111,7 +146,7 @@ function Atajos.editar(plugin, i)
         end
     end
     if i > 1 then items[#items + 1] = { icono = "anterior", texto = "Mover a la izquierda", tocar = mover(-1) } end
-    if i < Atajos.total then items[#items + 1] = { icono = "siguiente", texto = "Mover a la derecha", tocar = mover(1) } end
+    if i < Atajos.cuantos(plugin) then items[#items + 1] = { icono = "siguiente", texto = "Mover a la derecha", tocar = mover(1) } end
     items[#items + 1] = { icono = "atajo", texto = "Cambiar acción", tocar = function() Atajos.elegirAccion(plugin, i) end }
     items[#items + 1] = { icono = "dibujo", texto = "Cambiar icono", tocar = function() Atajos.elegirIcono(plugin, i) end }
     items[#items + 1] = { icono = "lapiz", texto = "Cambiar nombre", tocar = function() Atajos.escribirNombre(plugin, i) end }
@@ -122,9 +157,9 @@ function Atajos.editar(plugin, i)
 end
 
 function Atajos.elegirAccion(plugin, i)
-    local actual = accionDe(Atajos.leer(plugin.settings)[i])
+    local actual = accionDe(Atajos.leer(plugin)[i])
     local items = {}
-    for _, f in ipairs(FRECUENTES) do
+    for _, f in ipairs(frecuentes(plugin)) do
         items[#items + 1] = { icono = f[3], texto = f[2], actual = f[1] == actual, tocar = function()
             cambiar(plugin, function(lista) lista[i] = { accion = { [f[1]] = true } } end)
         end }
@@ -138,7 +173,7 @@ function Atajos.elegirAccion(plugin, i)
 end
 
 function Atajos.elegirIcono(plugin, i)
-    local atajo = Atajos.leer(plugin.settings)[i]
+    local atajo = Atajos.leer(plugin)[i]
     local _, actual = Atajos.aspecto(atajo)
     local items = {}
     if ESTADO[accionDe(atajo)] then
@@ -159,7 +194,7 @@ function Atajos.escribirNombre(plugin, i)
     local dialog
     dialog = require("ui/widget/inputdialog"):new{
         title = "Nombre del atajo",
-        input = Atajos.aspecto(Atajos.leer(plugin.settings)[i]),
+        input = Atajos.aspecto(Atajos.leer(plugin)[i], plugin),
         buttons = { {
             { text = "Cancelar", id = "close", callback = function() UIManager:close(dialog) end },
             { text = "Guardar", is_enter_default = true, callback = function()
@@ -175,7 +210,7 @@ end
 
 function Atajos.editarBarra(plugin)
     local items = {}
-    for i, atajo in ipairs(Atajos.leer(plugin.settings)) do
+    for i, atajo in ipairs(Atajos.leer(plugin)) do
         local nombre, icono = Atajos.aspecto(atajo)
         items[i] = { icono = icono or "anadir", texto = nombre or "Vacío", tocar = function() Atajos.editar(plugin, i) end }
     end
@@ -223,10 +258,10 @@ end
 function Atajos.menu(plugin, i)
     return {
         text_func = function()
-            return "Atajo " .. i .. ": " .. (Atajos.aspecto(Atajos.leer(plugin.settings)[i]) or "vacío")
+            return "Atajo " .. i .. ": " .. (Atajos.aspecto(Atajos.leer(plugin)[i], plugin) or "vacío")
         end,
         sub_item_table_func = function()
-            local atajo = util.tableDeepCopy(Atajos.leer(plugin.settings)[i])
+            local atajo = util.tableDeepCopy(Atajos.leer(plugin)[i])
             atajo.accion = atajo.accion or {}
             local antes = accionDe(atajo)
             local caller = setmetatable({}, {

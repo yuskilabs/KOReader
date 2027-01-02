@@ -339,7 +339,7 @@ function Pantalla:botonBiblioteca(y)
 end
 
 function Pantalla:barra(y)
-    local lista = Atajos.leer(self.settings)
+    local lista = Atajos.leer(self.plugin)
     local m = self:px(24)
     local w = (self.ancho - 2 * m) / Atajos.total
     local lado = self:px(52)
@@ -497,7 +497,7 @@ end
 -- Los dibujos que dependen del Wi-Fi, la luz, el modo noche y la batería.
 function Pantalla:leerEstado()
     local partes = {}
-    for i, atajo in ipairs(Atajos.leer(self.settings)) do
+    for i, atajo in ipairs(Atajos.leer(self.plugin)) do
         local _, dibujo = Atajos.aspecto(atajo)
         partes[i] = dibujo or ""
     end
