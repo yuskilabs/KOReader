@@ -1,5 +1,10 @@
 # Novedades
 
+## 1.8.0
+- Nuevo aspecto de la biblioteca: las carpetas enseñan la portada de su primer libro con dos sombras detrás, y todas las portadas llevan lomo.
+- Etiquetas: el número en la saga, en los libros; y cuántos libros hay, contando las subcarpetas, en las carpetas. Se quitan por separado, igual que el lomo, en «Etiquetas y lomo» (icono de ordenar o menú de KOzy).
+- El filtro enseña ahora también Autores (tus carpetas), Sagas y Todos los libros sin carpetas.
+
 ## 1.7.0
 - Elige cuántas columnas (2 a 6) y filas (2 a 5) tiene la biblioteca, y cuántos libros se ven en la cola (2 a 6).
 - «Elegir red Wi-Fi»: enseña las redes que hay cerca y las guardadas, aunque ya estés conectado a otra. Está en el menú del inicio, al mantener pulsado el botón del Wi-Fi y como atajo.

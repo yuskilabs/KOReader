@@ -72,15 +72,15 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 
 - Enseña el libro que lees, lo que te queda y tus estadísticas de la semana.
 - Pone en cola los siguientes (cuatro o los que quieras, de 2 a 6): los que elijas y, en los huecos, el siguiente de la saga y lo último añadido.
-- Abre una biblioteca con las carpetas en mosaico y el nombre debajo. Los libros terminados llevan una marca y los empezados, una barra de avance.
+- Abre una biblioteca con los libros y las carpetas, y el nombre debajo. Cada carpeta lleva dos sombras detrás y cuántos libros tiene; cada libro, su número en la saga. Los libros terminados llevan una marca y los empezados, una barra de avance.
 - Calcula cuándo acabarás el libro y, al terminarlo, te propone el siguiente de la saga o de tu cola.
-- Los iconos de abajo de la biblioteca sirven para ordenarla (nombre, saga o últimos añadidos), filtrarla (sin empezar, a medias o terminados) y poner varios libros en la cola a la vez.
+- Los iconos de abajo de la biblioteca sirven para ordenarla (nombre, saga o últimos añadidos), elegir qué ver (autores, sagas, a medias, todos, sin empezar o terminados) y poner varios libros en la cola a la vez.
 - La biblioteca se abre donde la dejaste y, al tocar el número de página, salta a la letra que elijas. Con **KOzy › Preparar todas las portadas** se sacan todas de una vez.
 - En la biblioteca, los botones físicos del Kindle pasan página.
 - Al leer, enseña arriba la hora, el tiempo de la sesión, el capítulo y la batería, y abajo el avance del libro con sus capítulos y las páginas.
 - Cierra cualquier ventana de KOReader deslizando hacia abajo desde la parte alta, o toca la X por ti si deslizas en diagonal. Se pueden quitar en el menú de KOzy.
 - Al leer, la primera pestaña del menú de arriba enseña el libro y seis accesos rápidos, que también se pueden cambiar.
-- La biblioteca tiene 4 columnas y 3 filas, y se pueden cambiar.
+- La biblioteca tiene 4 columnas y 3 filas, y se pueden cambiar. Las etiquetas y el lomo de las portadas se pueden quitar.
 - Deja elegir la red Wi-Fi, aunque el Kindle ya esté conectado a otra.
 - Tiene una barra con cinco atajos. Mantén pulsado uno para moverlo o cambiarle la acción, el icono o el nombre.
 - Los iconos de Wi-Fi, luz, modo noche y batería muestran su estado.

@@ -13,7 +13,9 @@ local Sagas = require("kozy.sagas")
 
 local CADA = 5 -- segundos entre avisos: cada uno refresca la pantalla
 
-local function empezar(pedidos)
+-- `resto()` da las que se hayan sabido por el camino: las de las sagas nuevas.
+local empezar
+function empezar(pedidos, resto)
     local aviso, parado
     local hechas, ultimo = 0, os.time()
     local function quitar()
@@ -46,6 +48,8 @@ local function empezar(pedidos)
         if hechas == #pedidos then
             Sagas.guardar()
             quitar()
+            local mas = resto and resto() or {}
+            if #mas > 0 then return empezar(mas) end
             UIManager:show(InfoMessage:new{ text = "Portadas listas." })
         elseif os.time() - ultimo >= CADA then
             ultimo = os.time()
@@ -55,7 +59,8 @@ local function empezar(pedidos)
 end
 
 return function(raiz, settings)
-    local pedidos = Portadas.faltan(Biblioteca.portadas(raiz, settings))
+    local function faltan() return Portadas.faltan(Biblioteca.portadas(raiz, settings)) end
+    local pedidos = faltan()
     if #pedidos == 0 then
         UIManager:show(InfoMessage:new{ text = "Ya están todas las portadas preparadas." })
         return
@@ -65,6 +70,6 @@ return function(raiz, settings)
             .. "Puede tardar varios minutos: mejor con el Kindle enchufado. Podrás parar cuando quieras.",
         ok_text = "Empezar",
         cancel_text = "Ahora no",
-        ok_callback = function() empezar(pedidos) end,
+        ok_callback = function() empezar(pedidos, faltan) end,
     })
 end
