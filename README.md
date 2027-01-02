@@ -72,6 +72,7 @@ Una pantalla de inicio sencilla y ligera para KOReader: se dibuja al abrirla y s
 
 - Enseña el libro que lees, su sinopsis, lo que te queda y tus estadísticas de la semana. Toca la sinopsis para leerla entera.
 - Para evitar toques accidentales, los libros de la cola y de la biblioteca se abren con dos toques: el primero enseña su información. El que estás leyendo se abre con uno.
+- Al abrir un libro, su portada ocupa toda la pantalla en lugar del aviso de KOReader.
 - Pone en cola los siguientes (cuatro o los que quieras, de 2 a 6): los que elijas y, en los huecos, el siguiente de la saga y lo último añadido.
 - Abre una biblioteca con los libros y las carpetas, y el nombre debajo. Cada carpeta lleva dos sombras detrás y cuántos libros tiene; cada libro, su número en la saga. Los libros terminados llevan una marca y los empezados, una barra de avance.
 - Calcula cuándo acabarás el libro y, al terminarlo, te propone el siguiente de la saga o de tu cola.

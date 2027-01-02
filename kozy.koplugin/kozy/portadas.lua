@@ -25,14 +25,19 @@ local MAX_GUARDADAS = 4000 -- unos 30 MB
 local CAMPOS = { "titulo", "autor", "serie", "serie_num", "sinopsis" }
 local FORMATO = 2 -- al cambiar lo que se guarda
 local MAX_SINOPSIS = 6000
+local MAX_COMPLETAS = 20 -- las de pantalla completa pesan más: menos de 1 MB cada una
+local ESTIRAR = 1.08 -- lo que puede deformarse una portada para llenar la pantalla
+
+-- El tamaño mayor en el que se ha visto cada libro, por si no hay otra al abrirlo.
+local vistas = {}
 
 local function fecha(path)
     return path and lfs.attributes(path, "modification") or 0
 end
 
 -- Cambia si cambia el libro, su portada o sus datos personalizados.
-local function clave(file, w, h)
-    return DIR .. "/" .. md5(table.concat({
+local function clave(file, w, h, completa)
+    return DIR .. "/" .. (completa and "c-" or "") .. md5(table.concat({
         file, fecha(file), fecha(DocSettings:findCustomCoverFile(file)),
         fecha(DocSettings:findCustomMetadataFile(file)), w, h, FORMATO }, "|"))
 end
@@ -55,8 +60,8 @@ local function escribir(path, datos, bb)
 end
 
 -- Devuelve la ficha { titulo, autor, serie, serie_num, sinopsis, bb } o nil si aún no está.
-function Portadas.leer(file, w, h)
-    local input = io.open(clave(file, w, h), "rb")
+function Portadas.leer(file, w, h, completa)
+    local input = io.open(clave(file, w, h, completa), "rb")
     if not input then return nil end
     local ficha = {}
     for _, campo in ipairs(CAMPOS) do
@@ -78,7 +83,33 @@ function Portadas.leer(file, w, h)
         end
     end
     input:close()
+    if ficha.bb and not completa and (not vistas[file] or vistas[file].w < w) then vistas[file] = { w = w, h = h } end
     return ficha
+end
+
+-- Llena w × h sin bordes: se estira un poco y, si no basta, se recorta por los lados que sobran.
+local function llenar(portada, w, h)
+    local pw, ph = portada:getWidth(), portada:getHeight()
+    local fx, fy = w / pw, h / ph
+    if fx > fy then fy = math.max(fy, fx / ESTIRAR) else fx = math.max(fx, fy / ESTIRAR) end
+    local ancho, alto = math.max(w, math.floor(pw * fx + 0.5)), math.max(h, math.floor(ph * fy + 0.5))
+    local grande = require("ui/renderimage"):scaleBlitBuffer(portada, ancho, alto, false)
+    local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+    bb:blitFrom(grande, 0, 0, math.floor((ancho - w) / 2), math.floor((alto - h) / 2), w, h)
+    if grande ~= portada then grande:free() end
+    return bb
+end
+
+-- La portada a pantalla completa. Si aún no está hecha, se amplía la que se haya visto.
+function Portadas.completa(file, w, h)
+    local ficha = Portadas.leer(file, w, h, true)
+    if ficha and ficha.bb then return ficha.bb end
+    local vista = vistas[file]
+    ficha = vista and Portadas.leer(file, vista.w, vista.h)
+    if not ficha or not ficha.bb then return nil end
+    local bb = llenar(ficha.bb, w, h)
+    ficha.bb:free()
+    return bb
 end
 
 -- Lo que se puede decir de un libro antes de abrirlo.
@@ -112,11 +143,13 @@ local function abrir(file)
     return abierto.datos, abierto.portada
 end
 
-local function extraer(file, w, h)
-    local destino = clave(file, w, h)
+local function extraer(file, w, h, completa)
+    local destino = clave(file, w, h, completa)
     local datos, portada = abrir(file)
     local bb
-    if portada then
+    if portada and completa then
+        bb = llenar(portada, w, h)
+    elseif portada then
         local pw, ph = portada:getWidth(), portada:getHeight()
         -- Casi todas encajan en el hueco; las muy distintas conservan su forma.
         local forma = (pw / ph) / (w / h)
@@ -132,22 +165,36 @@ local function extraer(file, w, h)
     escribir(destino, datos, bb)
 end
 
-local function podar(en_uso)
-    local viejas = {}
-    for name in lfs.dir(DIR) do
-        local path = DIR .. "/" .. name
-        if name:sub(1, 1) ~= "." and not en_uso[path] then viejas[#viejas + 1] = { path } end
-    end
-    if #viejas < MAX_GUARDADAS then return end
+local function quitarViejas(viejas, max)
+    if #viejas < max then return end
     for _, vieja in ipairs(viejas) do vieja[2] = fecha(vieja[1]) end
     table.sort(viejas, function(a, b) return a[2] > b[2] end)
-    for i = MAX_GUARDADAS, #viejas do os.remove(viejas[i][1]) end
+    for i = max, #viejas do os.remove(viejas[i][1]) end
+end
+
+local function podar(en_uso)
+    local viejas, completas = {}, {}
+    for name in lfs.dir(DIR) do
+        local path = DIR .. "/" .. name
+        if name:sub(1, 1) ~= "." and not en_uso[path] then
+            local lista = name:sub(1, 2) == "c-" and completas or viejas
+            lista[#lista + 1] = { path }
+        end
+    end
+    quitarViejas(viejas, MAX_GUARDADAS)
+    quitarViejas(completas, MAX_COMPLETAS)
 end
 
 local trabajando = false
+local en_marcha -- { pid, vigente } del proceso aparte
+
+-- Corta lo que se estuviera preparando para una pantalla que ya no se ve.
+function Portadas.soltar()
+    if en_marcha and not en_marcha.vigente() then ffiUtil.terminateSubProcess(en_marcha.pid) end
+end
 
 --[[ Prepara las que faltan, una detrás de otra, y avisa con `lista(pedido)`.
-pedidos: { { file =, w =, h = }, ... }. `vigente()` dice si aún hacen falta. ]]
+pedidos: { { file =, w =, h =, completa = }, ... }. `vigente()` dice si aún hacen falta. ]]
 function Portadas.preparar(pedidos, lista, vigente)
     if #pedidos == 0 or not vigente() then return end
     if trabajando then -- la tanda anterior está acabando
@@ -157,7 +204,7 @@ function Portadas.preparar(pedidos, lista, vigente)
     util.makePath(DIR)
     local pendientes = {}
     for _, p in ipairs(pedidos) do
-        if lfs.attributes(clave(p.file, p.w, p.h), "mode") then
+        if lfs.attributes(clave(p.file, p.w, p.h, p.completa), "mode") then
             lista(p) -- la dejó hecha la tanda anterior
         else
             pendientes[#pendientes + 1] = p
@@ -171,17 +218,18 @@ function Portadas.preparar(pedidos, lista, vigente)
             pcall(function() -- sin tocar la caché de los libros que lees
                 require("document/credocument"):engineInit().initCache("", 1024 * 1024 * 32)
             end)
-            for _, p in ipairs(pendientes) do extraer(p.file, p.w, p.h) end
+            for _, p in ipairs(pendientes) do extraer(p.file, p.w, p.h, p.completa) end
         end)
         if not pid then
             trabajando = false
             return
         end
+        en_marcha = { pid = pid, vigente = vigente }
+        local function hecha(p) return lfs.attributes(clave(p.file, p.w, p.h, p.completa), "mode") end
         local function mirar()
             local acabado = ffiUtil.isSubProcessDone(pid)
-            while pendientes[1] and lfs.attributes(clave(pendientes[1].file, pendientes[1].w, pendientes[1].h), "mode") do
-                lista(table.remove(pendientes, 1))
-            end
+            if acabado then en_marcha = nil end
+            while pendientes[1] and hecha(pendientes[1]) do lista(table.remove(pendientes, 1)) end
             if not vigente() then -- ya se está viendo otra cosa: se deja a medias
                 if acabado then
                     trabajando = false
@@ -195,7 +243,7 @@ function Portadas.preparar(pedidos, lista, vigente)
                 -- Ese libro ha hecho caer el proceso: se apunta sin portada y se sigue.
                 local p = pendientes[1]
                 logger.warn("KOzy: no se ha podido sacar la portada de", p.file)
-                if pcall(escribir, clave(p.file, p.w, p.h), Portadas.provisional(p.file)) then
+                if pcall(escribir, clave(p.file, p.w, p.h, p.completa), Portadas.provisional(p.file)) then
                     lanzar()
                 else
                     trabajando = false
@@ -203,7 +251,7 @@ function Portadas.preparar(pedidos, lista, vigente)
             else
                 trabajando = false
                 local en_uso = {}
-                for _, p in ipairs(pedidos) do en_uso[clave(p.file, p.w, p.h)] = true end
+                for _, p in ipairs(pedidos) do en_uso[clave(p.file, p.w, p.h, p.completa)] = true end
                 podar(en_uso)
             end
         end
