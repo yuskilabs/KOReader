@@ -26,7 +26,6 @@ local CAMPOS = { "titulo", "autor", "serie", "serie_num", "sinopsis" }
 local FORMATO = 2 -- al cambiar lo que se guarda
 local MAX_SINOPSIS = 6000
 local MAX_COMPLETAS = 20 -- las de pantalla completa pesan más: menos de 1 MB cada una
-local ESTIRAR = 1.08 -- lo que puede deformarse una portada para llenar la pantalla
 
 -- El tamaño mayor en el que se ha visto cada libro, por si no hay otra al abrirlo.
 local vistas = {}
@@ -39,7 +38,7 @@ end
 local function clave(file, w, h, completa)
     return DIR .. "/" .. (completa and "c-" or "") .. md5(table.concat({
         file, fecha(file), fecha(DocSettings:findCustomCoverFile(file)),
-        fecha(DocSettings:findCustomMetadataFile(file)), w, h, FORMATO }, "|"))
+        fecha(DocSettings:findCustomMetadataFile(file)), w, h, FORMATO, completa and "recortada" }, "|"))
 end
 
 local function escribir(path, datos, bb)
@@ -83,16 +82,19 @@ function Portadas.leer(file, w, h, completa)
         end
     end
     input:close()
+    if ancho ~= 0 and not ficha.bb then -- a medio guardar: se hace otra vez
+        os.remove(clave(file, w, h, completa))
+        return nil
+    end
     if ficha.bb and not completa and (not vistas[file] or vistas[file].w < w) then vistas[file] = { w = w, h = h } end
     return ficha
 end
 
--- Llena w × h sin bordes: se estira un poco y, si no basta, se recorta por los lados que sobran.
+-- Llena w × h sin bordes ni deformarla: lo que sobra se recorta a partes iguales.
 local function llenar(portada, w, h)
     local pw, ph = portada:getWidth(), portada:getHeight()
-    local fx, fy = w / pw, h / ph
-    if fx > fy then fy = math.max(fy, fx / ESTIRAR) else fx = math.max(fx, fy / ESTIRAR) end
-    local ancho, alto = math.max(w, math.floor(pw * fx + 0.5)), math.max(h, math.floor(ph * fy + 0.5))
+    local f = math.max(w / pw, h / ph)
+    local ancho, alto = math.max(w, math.floor(pw * f + 0.5)), math.max(h, math.floor(ph * f + 0.5))
     local grande = require("ui/renderimage"):scaleBlitBuffer(portada, ancho, alto, false)
     local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
     bb:blitFrom(grande, 0, 0, math.floor((ancho - w) / 2), math.floor((alto - h) / 2), w, h)
@@ -101,12 +103,13 @@ local function llenar(portada, w, h)
 end
 
 -- La portada a pantalla completa. Si aún no está hecha, se amplía la que se haya visto.
+-- Si no tiene, nil y el título.
 function Portadas.completa(file, w, h)
     local ficha = Portadas.leer(file, w, h, true)
     if ficha and ficha.bb then return ficha.bb end
     local vista = vistas[file]
     ficha = vista and Portadas.leer(file, vista.w, vista.h)
-    if not ficha or not ficha.bb then return nil end
+    if not ficha or not ficha.bb then return nil, (ficha or Portadas.provisional(file)).titulo end
     local bb = llenar(ficha.bb, w, h)
     ficha.bb:free()
     return bb

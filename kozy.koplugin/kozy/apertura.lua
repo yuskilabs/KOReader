@@ -17,14 +17,14 @@ local Apertura = Lienzo:extend{
 
 function Apertura:init()
     self:preparar()
-    local bb = Portadas.completa(self.file, self.ancho, self.alto)
+    local bb, rotulo = Portadas.completa(self.file, self.ancho, self.alto)
     if bb then
         self:poner(ImageWidget:new{ image = bb, image_disposable = true }, 0, 0)
         return
     end
     -- Sin portada: el título, centrado.
     local m = self:px(120)
-    local titulo = self:parrafo{ Portadas.provisional(self.file).titulo, n = 56, letra = "tfont",
+    local titulo = self:parrafo{ rotulo, n = 56, letra = "tfont",
         w = self.ancho - 2 * m, h = self:px(600), centro = true }
     self:poner(titulo, m, math.floor((self.alto - titulo:getSize().h) / 2))
 end

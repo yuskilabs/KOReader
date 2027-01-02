@@ -148,14 +148,19 @@ function Pantalla:pedirPortadas()
         pedirCompleta(item.file)
     end
     Portadas.preparar(pedidos, function(pedido)
-        if pedido.grande then return end
         if self.cerrada or self.fichas ~= fichas or not fichas[pedido.file] then return end
+        if pedido.grande then -- si es la que estás viendo ampliada, se cambia por la buena
+            if not pedido.completa and pedido.file == self.elegido then self:elegir(pedido.file) end
+            return
+        end
         self.fichas[pedido.file] = nil
         local ficha = self:ficha(pedido.file, pedido.w, pedido.h)
         if ficha.provisional then return end
         if self.actual and self.actual.file == pedido.file and ficha.serie then
             -- Ahora se sabe la saga: la cola puede cambiar.
             self:recargar()
+        elseif pedido.file == self.elegido then
+            self:elegir(pedido.file)
         else
             self:componer()
             UIManager:setDirty(self, "ui", ficha.region)
@@ -556,7 +561,7 @@ end
 function Pantalla:elegirLibro(i)
     UIManager:show(require("ui/widget/pathchooser"):new{
         select_directory = false,
-        path = G_reader_settings:readSetting("home_dir"),
+        path = self.plugin:raiz(),
         file_filter = function(name) return require("document/documentregistry"):hasProvider(name) end,
         onConfirm = function(file)
             Cola.anadir(self.settings, file, i)

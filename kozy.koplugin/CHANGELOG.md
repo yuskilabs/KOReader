@@ -1,5 +1,14 @@
 # Novedades
 
+## 1.9.2
+- La portada que sale al abrir un libro ya no se deforma: conserva su proporción y solo se recorta lo que sobra.
+- El gesto de abrir KOzy, usado en la biblioteca, dejaba sin respuesta el botón «Biblioteca» del inicio.
+- KOzy fallaba al abrir la biblioteca si tu carpeta principal ya no existía. Ahora abre la que tenga el explorador.
+- Añadir o quitar un libro de la cola desde «Más opciones…» se ve al momento en el inicio.
+- Una portada que se quedó a medio guardar se vuelve a hacer sola.
+- Si tocas un libro de la cola antes de que su portada grande esté lista, se cambia por la nítida en cuanto llega.
+- «Seleccionar» funciona también si KOzy no es tu pantalla de inicio.
+
 ## 1.9.1
 - Al abrir un libro sale su portada a pantalla completa, sin bordes, en lugar del aviso «Abriendo archivo…». No añade espera ni refrescos. Se puede quitar en el menú de KOzy.
 - Al abrir un libro se deja de preparar portadas en ese momento, para que no lo frene.

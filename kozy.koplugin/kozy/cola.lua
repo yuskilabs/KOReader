@@ -2,6 +2,7 @@
 
 local DocSettings = require("docsettings")
 local DocumentRegistry = require("document/documentregistry")
+local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
@@ -116,7 +117,8 @@ function Cola.ultimos(dir)
 end
 
 local function buscarRecientes()
-    local todos = Cola.ultimos(G_reader_settings:readSetting("home_dir"))
+    local home = G_reader_settings:readSetting("home_dir")
+    local todos = Cola.ultimos(home and ffiUtil.realpath(home))
     local salida = {}
     for _, item in ipairs(todos) do
         if #salida >= 16 then break end
